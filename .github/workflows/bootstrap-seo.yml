@@ -15,6 +15,7 @@ on:
       - main
   schedule:
     - cron: '23 9 * * *'
+    - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -45,19 +46,43 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Check saved photo revision
+        id: photo_check
+        if: github.event_name == 'schedule' && github.event.schedule == '7,17,27,37,47,57 * * * *'
+        run: |
+          if python scripts/catalog_photo_publications.py --check; then
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 3 ] && [ "$status" -ne 42 ]; then exit "$status"; fi
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install thumbnail encoder
+        if: steps.photo_check.outputs.skip != 'true'
         run: python -m pip install Pillow==12.3.0
 
       - name: Test catalog photo import
-        run: python -m unittest discover -s scripts -p 'test_build_product_thumbnails.py'
+        if: steps.photo_check.outputs.skip != 'true'
+        run: python -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Generate integrated SEO pages
+        if: steps.photo_check.outputs.skip != 'true'
         run: |
           catalog="$RUNNER_TEMP/storefront-catalog.json"
           if python scripts/seo_catalog_gate.py --output "$catalog"; then
             if [ "$TARGET_BRANCH" = main ] &&
                { [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; then
-              python scripts/build_product_thumbnails.py --catalog-fixture "$catalog"
+              approved="$RUNNER_TEMP/approved-photo-catalog.json"
+              revision="$RUNNER_TEMP/product-photo-revision.txt"
+              if python scripts/catalog_photo_publications.py --catalog "$catalog" \
+                  --output "$approved" --revision-output "$revision"; then
+                python scripts/build_product_thumbnails.py --catalog-fixture "$approved"
+                cp "$revision" shop/product-photo-revision.txt
+              else
+                status=$?
+                if [ "$status" -ne 42 ]; then exit "$status"; fi
+              fi
             fi
             python scripts/build_seo_integrated.py --catalog-fixture "$catalog"
             python scripts/postprocess_seo_integration.py
@@ -71,6 +96,7 @@ jobs:
           fi
 
       - name: Validate output
+        if: steps.photo_check.outputs.skip != 'true'
         run: |
           python -m py_compile scripts/build_seo.py scripts/build_seo_integrated.py scripts/postprocess_seo_integration.py scripts/generate_product_descriptions.py scripts/patch_product_gallery.py scripts/clean_product_pages.py scripts/wire_product_descriptions.py scripts/scrub_private_backend_name.py scripts/seo_catalog_gate.py scripts/build_product_thumbnails.py
           for file in shop/*.js; do node --check "$file"; done
@@ -280,7 +306,7 @@ jobs:
           PY
 
       - name: Commit refreshed SEO pages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.photo_check.outputs.skip != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
