@@ -119,7 +119,8 @@ jobs:
                   for variant in ('card', 'detail'):
                       url = photo[variant]
                       image = Path(urlparse(url).path.lstrip('/'))
-                      if not url.startswith('/images/product-thumbnails/') or not image.is_file():
+                      cleared = variants.get('gallery') == [] and url == '/images/Logo.svg'
+                      if (not cleared and not url.startswith('/images/product-thumbnails/')) or not image.is_file():
                           raise SystemExit(f'Missing local {variant} image for item {item_id}: {url}')
           storage_pages = [str(page) for page in pages if 'supabase.co/storage/v1/' in page.read_text(encoding='utf-8')]
           if storage_pages:

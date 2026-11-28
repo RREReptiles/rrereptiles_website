@@ -30,8 +30,12 @@ def catalog_with_saved_photos(catalog, photos):
         raise RuntimeError("Missing or invalid saved photo galleries.")
     result = []
     for product in catalog:
-        urls = photos.get(str(product["item_id"]), [])
-        result.append({**product, "image_url": next(iter(urls), None), "image_urls": urls})
+        item_id = str(product["item_id"])
+        urls = photos.get(item_id, [])
+        approved = {**product, "image_url": next(iter(urls), None), "image_urls": urls}
+        if item_id in photos and not urls:
+            approved["photo_gallery_cleared"] = True
+        result.append(approved)
     return result
 
 
