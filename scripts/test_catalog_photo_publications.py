@@ -18,7 +18,7 @@ class SavedPhotoCatalogTest(unittest.TestCase):
             "image_urls": ["primary.jpg", "alternate.jpg"],
         })
         self.assertEqual(results[1:3], [
-            {"item_id": 2, "image_url": None, "image_urls": []},
+            {"item_id": 2, "image_url": None, "image_urls": [], "photo_gallery_cleared": True},
             {"item_id": 3, "image_url": None, "image_urls": []},
         ])
 

@@ -33,8 +33,10 @@ class CatalogPhotoImportTest(unittest.TestCase):
     def source(self, name):
         return f"https://{self.origin}/storage/v1/object/public/item-photos/items/10/{name}.png"
 
-    def run_import(self, urls):
+    def run_import(self, urls, *, cleared=False):
         catalog = [{"item_id": 10, "image_url": next(iter(urls), None), "image_urls": urls}]
+        if cleared:
+            catalog[0]["photo_gallery_cleared"] = True
         thumbnails.import_catalog_photos(catalog, thumbnails.read_manifest(), self.origin)
         return thumbnails.read_manifest()["10"]
 
@@ -71,6 +73,18 @@ class CatalogPhotoImportTest(unittest.TestCase):
             self.run_import([self.source("new"), self.source("unavailable")])
         self.assertEqual(self.manifest.read_bytes(), previous_manifest)
         self.assertEqual(set(self.output.iterdir()), previous_files)
+
+    def test_saved_empty_gallery_uses_the_logo_instead_of_the_old_site_photo(self):
+        self.run_import([self.source("existing")])
+        self.opener.open.reset_mock()
+        entry = self.run_import([], cleared=True)
+        self.assertEqual(entry["card"], "/images/Logo.svg")
+        self.assertEqual(entry["detail"], "/images/Logo.svg")
+        self.assertEqual(entry["gallery"], [])
+        self.assertEqual(entry["website"], self.old_entry)
+        self.assertEqual(self.run_import([], cleared=True), entry)
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.opener.open.assert_not_called()
 
     def test_only_downloads_photos_for_the_current_item_from_the_catalog_origin(self):
         self.assertEqual(self.run_import([

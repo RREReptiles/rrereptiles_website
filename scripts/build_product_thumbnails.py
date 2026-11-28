@@ -20,6 +20,7 @@ PRODUCTS = ROOT / "products"
 OUTPUT = ROOT / "images" / "product-thumbnails"
 MANIFEST = ROOT / "shop" / "product-thumbnails.json"
 VARIANTS = {"card": 480, "detail": 960}
+PLACEHOLDER = "/images/Logo.svg"
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 CATALOG_FILENAME = re.compile(r"catalog-[a-f0-9]{64}-(480|960)\.webp")
 
@@ -192,13 +193,18 @@ def import_catalog_photos(catalog, previous, storage_origin):
             item_id = str(product["item_id"])
             if not item_id.isdecimal() or not isinstance(product["image_urls"], list):
                 raise ValueError("Unexpected item ID or image list in the public catalog")
+            local = local_entries.get(item_id)
+            if product.get("photo_gallery_cleared") is True:
+                manifest[item_id] = {"card": PLACEHOLDER, "detail": PLACEHOLDER, "gallery": []}
+                if local:
+                    manifest[item_id]["website"] = local
+                continue
             urls = [product.get("image_url"), *product["image_urls"]]
             urls = list(dict.fromkeys(url for url in urls if url))
             if not any(public_item_photo(url, storage_origin, item_id) for url in urls):
                 continue
 
             gallery = []
-            local = local_entries.get(item_id)
             for url in urls:
                 if public_item_photo(url, storage_origin, item_id):
                     try:
