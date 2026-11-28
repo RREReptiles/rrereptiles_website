@@ -178,10 +178,17 @@ def fetch_catalog(fixture: Path | None = None) -> list[dict[str, Any]]:
             raise RuntimeError("Catalog fixture must be a JSON array or contain a products array.")
         return [dict(row) for row in payload]
 
+    payload = fetch_storefront_rpc("get_storefront_catalog", {})
+    if not isinstance(payload, list):
+        raise RuntimeError("The storefront catalog response was not a JSON array.")
+    return [dict(row) for row in payload]
+
+
+def fetch_storefront_rpc(function: str, params: dict[str, Any]) -> Any:
     supabase_url, publishable_key = read_storefront_config()
     request = urllib.request.Request(
-        f"{supabase_url}/rest/v1/rpc/get_storefront_catalog",
-        data=b"{}",
+        f"{supabase_url}/rest/v1/rpc/{function}",
+        data=json.dumps(params).encode("utf-8"),
         method="POST",
         headers={
             "apikey": publishable_key,
@@ -192,12 +199,9 @@ def fetch_catalog(fixture: Path | None = None) -> list[dict[str, Any]]:
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.load(response)
+            return json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise RuntimeError(f"Could not load the public storefront catalog: {error}") from error
-    if not isinstance(payload, list):
-        raise RuntimeError("The storefront catalog response was not a JSON array.")
-    return [dict(row) for row in payload]
+        raise RuntimeError(f"Could not load {function}: {error}") from error
 
 
 def product_group(product: dict[str, Any]) -> str:
