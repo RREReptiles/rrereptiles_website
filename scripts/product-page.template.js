@@ -8,7 +8,7 @@
 
     async function loadProductThumbnails() {
         try {
-            const response = await fetch('/shop/product-thumbnails.json?v=20261020-placeholders-1');
+            const response = await fetch('/shop/product-thumbnails.json?v=20261128-catalog-photos-1', { cache: 'no-cache' });
             if (response.ok) productThumbnails = await response.json();
         } catch (_) {
             productThumbnails = {};
@@ -227,9 +227,11 @@
         const fallbackSources = [...rememberedSources, ...existingSources]
             .map(imageSource)
             .filter(source => source && !isSupabaseStorageImage(source));
-        const thumbnail = productThumbnails[String(product?.item_id)]?.detail;
+        const thumbnails = productThumbnails[String(product?.item_id || document.body.dataset.storefrontItemId)];
+        const manifestSources = thumbnails?.gallery?.map(photo => photo.detail) || [thumbnails?.detail];
+        const verifiedSources = manifestSources.filter(source => source?.startsWith('/images/'));
         const sources = Array.from(new Set(
-            thumbnail ? [thumbnail] : fallbackSources
+            verifiedSources.length ? verifiedSources : fallbackSources
         ));
         if (sources.length === 0) sources.push(PLACEHOLDER_IMAGE);
         gallery.dataset.gallerySources = JSON.stringify(sources);

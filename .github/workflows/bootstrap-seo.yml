@@ -19,9 +19,15 @@ on:
 
 permissions:
   contents: write
+  pages: write
+
+concurrency:
+  group: build-seo-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+  PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   build-seo:
@@ -39,10 +45,21 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install thumbnail encoder
+        run: python -m pip install Pillow==12.3.0
+
+      - name: Test catalog photo import
+        run: python -m unittest discover -s scripts -p 'test_build_product_thumbnails.py'
+
       - name: Generate integrated SEO pages
         run: |
-          if python scripts/seo_catalog_gate.py; then
-            python scripts/build_seo_integrated.py
+          catalog="$RUNNER_TEMP/storefront-catalog.json"
+          if python scripts/seo_catalog_gate.py --output "$catalog"; then
+            if [ "$TARGET_BRANCH" = main ] &&
+               { [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; then
+              python scripts/build_product_thumbnails.py --catalog-fixture "$catalog"
+            fi
+            python scripts/build_seo_integrated.py --catalog-fixture "$catalog"
             python scripts/postprocess_seo_integration.py
             python scripts/generate_product_descriptions.py
             python scripts/patch_product_gallery.py
@@ -55,9 +72,8 @@ jobs:
 
       - name: Validate output
         run: |
-          python -m py_compile scripts/build_seo.py scripts/build_seo_integrated.py scripts/postprocess_seo_integration.py scripts/generate_product_descriptions.py scripts/patch_product_gallery.py scripts/clean_product_pages.py scripts/wire_product_descriptions.py scripts/scrub_private_backend_name.py scripts/seo_catalog_gate.py
-          node --check shop/storefront.js
-          node --check shop/product-page.js
+          python -m py_compile scripts/build_seo.py scripts/build_seo_integrated.py scripts/postprocess_seo_integration.py scripts/generate_product_descriptions.py scripts/patch_product_gallery.py scripts/clean_product_pages.py scripts/wire_product_descriptions.py scripts/scrub_private_backend_name.py scripts/seo_catalog_gate.py scripts/build_product_thumbnails.py
+          for file in shop/*.js; do node --check "$file"; done
           python - <<'PY'
           from pathlib import Path
           import re
@@ -70,10 +86,15 @@ jobs:
               raise SystemExit('No product pages generated')
           manifest = __import__('json').loads(Path('shop/product-thumbnails.json').read_text(encoding='utf-8'))
           for item_id, variants in manifest.items():
-              for variant in ('card', 'detail'):
-                  image = Path(urlparse(variants[variant]).path.lstrip('/'))
-                  if not image.is_file():
-                      raise SystemExit(f'Missing {variant} image for item {item_id}: {image}')
+              gallery = variants.get('gallery', [])
+              if gallery and any(gallery[0][variant] != variants[variant] for variant in ('card', 'detail')):
+                  raise SystemExit(f'Primary photo differs from gallery for item {item_id}')
+              for photo in [variants, *gallery]:
+                  for variant in ('card', 'detail'):
+                      url = photo[variant]
+                      image = Path(urlparse(url).path.lstrip('/'))
+                      if not url.startswith('/images/product-thumbnails/') or not image.is_file():
+                          raise SystemExit(f'Missing local {variant} image for item {item_id}: {url}')
           storage_pages = [str(page) for page in pages if 'supabase.co/storage/v1/' in page.read_text(encoding='utf-8')]
           if storage_pages:
               raise SystemExit(f'Product pages still load Supabase originals: {storage_pages}')
@@ -271,3 +292,14 @@ jobs:
           fi
           git commit -m "Refresh integrated storefront SEO"
           git push origin "HEAD:${TARGET_BRANCH}"
+
+      - name: Publish refreshed storefront
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          deployed=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq 'select(.status == "built" or .status == "building") | .commit')
+          if [ "$deployed" != "$commit" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi

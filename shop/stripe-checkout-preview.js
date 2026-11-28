@@ -6,7 +6,7 @@
 
     async function loadProductThumbnails() {
         try {
-            const response = await fetch('/shop/product-thumbnails.json?v=20261020-placeholders-1');
+            const response = await fetch('/shop/product-thumbnails.json?v=20261128-catalog-photos-1', { cache: 'no-cache' });
             if (response.ok) productThumbnails = await response.json();
         } catch (_) {
             productThumbnails = {};
