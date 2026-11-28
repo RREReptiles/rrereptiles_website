@@ -329,11 +329,8 @@
 
         const fullDescription = textValue(product.description);
         const shortCopy = textValue(product.short_description);
-        const fallbackDescription = textValue(description.textContent)
-            || textValue(document.querySelector('meta[name="description"]')?.content);
-
-        setVisibleText(description, fullDescription || fallbackDescription);
-        setVisibleText(shortDescription, shortCopy && shortCopy !== fullDescription ? shortCopy : '');
+        setVisibleText(description, fullDescription || shortCopy);
+        setVisibleText(shortDescription, fullDescription && shortCopy !== fullDescription ? shortCopy : '');
 
         price.textContent = productPrice(product);
         stock.textContent = product.in_stock ? 'In stock' : 'Out of stock';
@@ -366,14 +363,13 @@
     async function init() {
         renderSiteShell();
         const layout = prepareDescriptionLayout();
-        await loadProductThumbnails();
-        prepareProductGallery();
         const itemId = Number(document.body.dataset.storefrontItemId);
         const requestedSlug = textValue(new URLSearchParams(window.location.search).get('slug'));
         const hasItemId = Number.isInteger(itemId) && itemId > 0;
-        if (!hasItemId && !requestedSlug) return;
-
         try {
+            if (!hasItemId && !requestedSlug) throw new Error('Missing product identifier.');
+            await loadProductThumbnails();
+            prepareProductGallery();
             const response = await fetch(CATALOG_URL, {
                 method: 'POST',
                 headers: {
@@ -393,6 +389,16 @@
             applyProduct(product, layout);
         } catch (error) {
             console.error('[product-page] catalog error', error);
+            setVisibleText(layout.description, 'Current product details are unavailable. Please refresh or contact us.');
+            setVisibleText(layout.shortDescription, '');
+            setVisibleText(layout.fulfillment, '');
+            const stock = document.querySelector('[data-product-stock]');
+            if (stock) {
+                stock.classList.remove('available');
+                stock.textContent = 'Availability unavailable';
+            }
+            const action = document.querySelector('[data-product-action]');
+            if (action) setAction(action, 'Unavailable');
         }
     }
 
