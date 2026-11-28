@@ -4,7 +4,7 @@
     const SUPABASE_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_w1szxATkVRFs2JBQOyG8rg_ULipgOPv';
     const CATALOG_URL = `${SUPABASE_URL}/rest/v1/rpc/get_storefront_catalog`;
-    const THUMBNAIL_MANIFEST_URL = '/shop/product-thumbnails.json?v=20261020-placeholders-1';
+    const THUMBNAIL_MANIFEST_URL = '/shop/product-thumbnails.json?v=20261128-catalog-photos-1';
     const PLACEHOLDER_IMAGE = '/images/Logo.svg';
     const currency = new Intl.NumberFormat('en-US', {
         style: 'currency',
@@ -26,7 +26,7 @@
 
     async function loadProductThumbnails() {
         try {
-            const response = await fetch(THUMBNAIL_MANIFEST_URL);
+            const response = await fetch(THUMBNAIL_MANIFEST_URL, { cache: 'no-cache' });
             if (response.ok) productThumbnails = await response.json();
         } catch (_) {
             productThumbnails = {};
@@ -77,7 +77,10 @@
     }
 
     function productImages(product) {
-        return [productThumbnails[String(product?.item_id)]?.card || PLACEHOLDER_IMAGE];
+        const thumbnails = productThumbnails[String(product?.item_id)];
+        const sources = thumbnails?.gallery?.map(photo => photo.card) || [thumbnails?.card];
+        const verifiedSources = sources.filter(source => source?.startsWith('/images/'));
+        return verifiedSources.length ? verifiedSources : [PLACEHOLDER_IMAGE];
     }
 
     function installCarouselStyles() {

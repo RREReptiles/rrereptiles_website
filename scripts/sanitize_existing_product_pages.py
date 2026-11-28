@@ -9,11 +9,13 @@ import json
 import re
 from pathlib import Path
 
+from patch_product_gallery import ASSET_VERSION
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = ROOT / "products"
 PLACEHOLDER = "https://rrereptiles.com/images/Logo%20Letters.png"
-PRODUCT_SCRIPT = "/shop/product-page.js?v=20261012-egress-1"
+PRODUCT_SCRIPT = f"/shop/product-page.js?v={ASSET_VERSION}"
 STORAGE_IMAGE = re.compile(
     r"https://[a-z0-9-]+\.supabase\.co/storage/v1/[^\s\"'<>\\]+",
     re.IGNORECASE,
