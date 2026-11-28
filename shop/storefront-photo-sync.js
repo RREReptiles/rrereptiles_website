@@ -20,6 +20,7 @@
 
     let productsByItemId = new Map();
     let productsByName = new Map();
+    let catalogReady = false;
     let applyTimer = null;
     let refreshPromise = null;
     let productThumbnails = {};
@@ -367,6 +368,16 @@
     }
 
     function applyCatalogState() {
+        // The main storefront owns the live catalog and generated tiles.
+        // A photo manifest request can outlast the catalog render.
+        const mainStorefront = window.RREStorefront;
+        if (mainStorefront?.getCatalogSnapshot) {
+            const catalog = mainStorefront.getCatalogSnapshot().products;
+            if (!Array.isArray(catalog)) return;
+            setCatalog(catalog);
+        }
+        if (!catalogReady) return;
+
         document.querySelectorAll('#page-shop .shop-category .product-card').forEach(card => {
             const product = productForCard(card);
             const isGenerated = card.hasAttribute('data-storefront-generated');
@@ -379,8 +390,10 @@
                     return;
                 }
 
-                if (isGenerated) card.remove();
-                else card.hidden = true;
+                if (isGenerated) {
+                    // The main storefront reconciles generated tiles on refresh.
+                    if (!mainStorefront?.getCatalogSnapshot) card.remove();
+                } else card.hidden = true;
                 return;
             }
 
@@ -396,13 +409,18 @@
         });
     }
 
-    function useCatalog(catalog) {
+    function setCatalog(catalog) {
         productsByItemId = new Map(
             catalog.map(product => [Number(product.item_id), product])
         );
         productsByName = new Map(
             catalog.map(product => [matchingName(product.public_name), product])
         );
+        catalogReady = true;
+    }
+
+    function useCatalog(catalog) {
+        setCatalog(catalog);
         applyCatalogState();
     }
 
@@ -452,7 +470,8 @@
     window.addEventListener('rre:catalog-updated', event => {
         const products = event.detail?.products;
         if (!Array.isArray(products)) return;
-        void loadProductThumbnails().then(() => useCatalog(products));
+        setCatalog(products);
+        void loadProductThumbnails().then(applyCatalogState);
     });
 
     installCarouselStyles();
