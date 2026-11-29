@@ -72,6 +72,31 @@
         element.hidden = !text;
     }
 
+    function renderAnimalDetails(product, description) {
+        const previous = description.parentElement.querySelector('[data-animal-details]');
+        previous?.remove();
+        const details = product.animal_group ? product.animal_details : null;
+        const birthDate = textValue(details?.birth_date);
+        const traits = textValue(details?.traits);
+        if (!birthDate && !traits) return;
+
+        const section = document.createElement('section');
+        section.dataset.animalDetails = '';
+        const heading = document.createElement('h2');
+        heading.textContent = 'Animal Details';
+        const list = document.createElement('dl');
+        for (const [label, value] of [['Birth / hatch date', birthDate], ['Traits', traits]]) {
+            if (!value) continue;
+            const name = document.createElement('dt');
+            name.textContent = label;
+            const detail = document.createElement('dd');
+            detail.textContent = value;
+            list.append(name, detail);
+        }
+        section.append(heading, list);
+        description.insertAdjacentElement('afterend', section);
+    }
+
     function setAction(action, text, href = '') {
         action.textContent = text;
         action.removeAttribute('aria-disabled');
@@ -127,6 +152,23 @@
         const style = document.createElement('style');
         style.dataset.productDetailCarouselStyles = '';
         style.textContent = `
+            [data-animal-details] {
+                margin: 1rem 0;
+            }
+            [data-animal-details] h2 {
+                font-size: 1rem;
+                margin: 0 0 .5rem;
+            }
+            [data-animal-details] dl {
+                margin: 0;
+            }
+            [data-animal-details] dt {
+                font-weight: 600;
+            }
+            [data-animal-details] dd {
+                margin: 0 0 .5rem;
+                overflow-wrap: anywhere;
+            }
             .product-gallery {
                 display: block !important;
                 min-width: 0;
@@ -319,6 +361,7 @@
         const shortCopy = textValue(product.short_description);
         setVisibleText(description, fullDescription || shortCopy);
         setVisibleText(shortDescription, fullDescription && shortCopy !== fullDescription ? shortCopy : '');
+        renderAnimalDetails(product, description);
 
         price.textContent = productPrice(product);
         stock.textContent = product.in_stock
