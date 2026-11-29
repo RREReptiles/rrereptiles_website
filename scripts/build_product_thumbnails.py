@@ -181,7 +181,7 @@ def copy_catalog_photo(url, opener, staging):
 
 def import_catalog_photos(catalog, previous, storage_origin):
     local_entries = website_entries(previous)
-    manifest = dict(local_entries)
+    manifest = {}
     active_files = set()
     downloaded = source_bytes = 0
     opener = urllib.request.build_opener(NoRedirect())
@@ -202,6 +202,8 @@ def import_catalog_photos(catalog, previous, storage_origin):
             urls = [product.get("image_url"), *product["image_urls"]]
             urls = list(dict.fromkeys(url for url in urls if url))
             if not any(public_item_photo(url, storage_origin, item_id) for url in urls):
+                if local and any(urlparse(url).netloc in {"", "rrereptiles.com", "www.rrereptiles.com"} and unquote(urlparse(url).path) == unquote(urlparse(local.get("source", "")).path) for url in urls):
+                    manifest[item_id] = local
                 continue
 
             gallery = []

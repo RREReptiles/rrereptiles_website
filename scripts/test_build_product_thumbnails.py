@@ -38,9 +38,9 @@ class CatalogPhotoImportTest(unittest.TestCase):
         if cleared:
             catalog[0]["photo_gallery_cleared"] = True
         thumbnails.import_catalog_photos(catalog, thumbnails.read_manifest(), self.origin)
-        return thumbnails.read_manifest()["10"]
+        return thumbnails.read_manifest().get("10")
 
-    def test_reuses_images_when_order_changes_and_reverts_to_the_website_photo_on_removal(self):
+    def test_reuses_images_when_order_changes_and_removes_stale_gallery(self):
         first, second = self.source("first"), self.source("second")
         entry = self.run_import([first, second, first])
         self.assertEqual(self.opener.open.call_count, 2)
@@ -60,8 +60,12 @@ class CatalogPhotoImportTest(unittest.TestCase):
         self.run_import([second, replacement])
         self.opener.open.assert_called_once_with(replacement, timeout=20)
         self.assertFalse((self.output / Path(entry["detail"]).name).exists())
-        self.assertEqual(self.run_import([]), self.old_entry)
+        self.assertIsNone(self.run_import([]))
         self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_legacy_photo_requires_current_catalog_reference(self):
+        self.assertEqual(self.run_import(["https://rrereptiles.com/images/old.jpg"]), self.old_entry)
+        self.opener.open.assert_not_called()
 
     def test_failed_import_keeps_the_last_successful_manifest_and_assets(self):
         self.run_import([self.source("existing")])
@@ -92,7 +96,7 @@ class CatalogPhotoImportTest(unittest.TestCase):
             self.source("wrong_item").replace("/items/10/", "/items/11/"),
             self.source("path_traversal").replace("/items/10/", "/items/10/%2e%2e/"),
             self.source("signed") + "?token=example",
-        ]), self.old_entry)
+        ]), None)
         self.opener.open.assert_not_called()
 
 

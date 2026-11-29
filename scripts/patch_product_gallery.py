@@ -14,8 +14,8 @@ PHOTO_SYNC_JS = ROOT / "shop" / "storefront-photo-sync.js"
 STOREFRONT_JS = ROOT / "shop" / "storefront.js"
 BUILD_SEO = ROOT / "scripts" / "build_seo.py"
 PRODUCTS_DIR = ROOT / "products"
-ASSET_VERSION = "20261128-descriptions-1"
-STOREFRONT_ASSET_VERSION = "20261128-animal-tiles-1"
+ASSET_VERSION = "20261128-authority-1"
+STOREFRONT_ASSET_VERSION = "20261128-authority-1"
 SHELL_COMPATIBILITY_MARKERS = "\n// Generated shell compatibility markers: SITE_HEADER SITE_FOOTER\n"
 
 ANIMALS_PANEL = """
@@ -197,8 +197,6 @@ def validate() -> None:
 
     photo_sync = PHOTO_SYNC_JS.read_text(encoding="utf-8")
     for marker in (
-        "STATIC_DETAIL_PATHS",
-        "/products/potato-crested-gecko.html",
         "data-storefront-detail-url",
         "window.location.assign(destination)",
         "content: none !important",
@@ -248,13 +246,13 @@ def validate() -> None:
         "'animals'",
         "'geckos-other'",
         "const category = storefrontCategory(product);",
-        "document.getElementById(`shop-${category}`)",
+        "document.getElementById('shop-' + category)",
     ):
         if marker not in storefront:
             raise RuntimeError(f"Animal category routing marker is missing: {marker}")
 
     photo_sync = PHOTO_SYNC_JS.read_text(encoding="utf-8")
-    if "`/product.html?slug=${encodeURIComponent(slug)}`" not in photo_sync:
+    if "'/product.html?slug=' + encodeURIComponent(slug)" not in photo_sync:
         raise RuntimeError("Storefront photo navigation does not use the live product detail shell.")
 
     live_detail = ROOT / "product.html"

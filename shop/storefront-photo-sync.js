@@ -1,87 +1,26 @@
 (() => {
     'use strict';
 
-    const SUPABASE_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co';
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_w1szxATkVRFs2JBQOyG8rg_ULipgOPv';
-    const CATALOG_URL = `${SUPABASE_URL}/rest/v1/rpc/get_storefront_catalog`;
-    const THUMBNAIL_MANIFEST_URL = '/shop/product-thumbnails.json?v=20261128-catalog-photos-1';
     const PLACEHOLDER_IMAGE = '/images/Logo.svg';
-    const currency = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD'
-    });
-    const STATIC_NAME_ALIASES = new Map([
-        ['small metal tongs', 'metal tongs'],
-        ['round flat hide', 'flat hides']
-    ]);
-    const STATIC_DETAIL_PATHS = new Map([
-        ['potato', '/products/potato-crested-gecko.html']
-    ]);
+
 
     let productsByItemId = new Map();
-    let productsByName = new Map();
     let catalogReady = false;
     let applyTimer = null;
-    let refreshPromise = null;
-    let productThumbnails = {};
-
-    async function loadProductThumbnails() {
-        try {
-            const response = await fetch(THUMBNAIL_MANIFEST_URL, { cache: 'no-cache' });
-            if (response.ok) productThumbnails = await response.json();
-        } catch (_) {
-            productThumbnails = {};
-        }
-    }
-
-    function normalizeName(value) {
-        return String(value || '')
-            .toLowerCase()
-            .replaceAll('&', 'and')
-            .replace(/[^a-z0-9]+/g, ' ')
-            .trim();
-    }
-
-    function matchingName(value) {
-        const normalized = normalizeName(value);
-        return STATIC_NAME_ALIASES.get(normalized) || normalized;
-    }
-
-    function cardTitle(card) {
-        return card.querySelector('.product-info h3, h3')?.textContent?.trim() || 'Product';
-    }
-
-    function staticDetailPath(card) {
-        return STATIC_DETAIL_PATHS.get(matchingName(cardTitle(card))) || '';
-    }
 
     function productDetailPath(product, card) {
-        const staticPath = staticDetailPath(card);
-        if (!product && staticPath) return staticPath;
-
         const slug = String(product?.slug || '').trim();
-        if (!slug) return staticPath;
-        return `/product.html?slug=${encodeURIComponent(slug)}`;
+        return slug ? '/product.html?slug=' + encodeURIComponent(slug) : '';
     }
 
-    function customDisplayPrice(product) {
-        const display = String(product.display_price_text || '').trim();
-        if (!display) return '';
 
-        const isSingleAmount = /^\$?\s*\d[\d,]*(?:\.\d{1,2})?\s*$/.test(display);
-        return isSingleAmount ? '' : display.replace(/\.00(?=\s|$)/g, '');
-    }
 
-    function productPrice(product) {
-        return customDisplayPrice(product)
-            || currency.format(Number(product.price || 0));
-    }
+
 
     function productImages(product) {
-        const thumbnails = productThumbnails[String(product?.item_id)];
-        const sources = thumbnails?.gallery?.map(photo => photo.card) || [thumbnails?.card];
-        const verifiedSources = sources.filter(source => source?.startsWith('/images/'));
-        return verifiedSources.length ? verifiedSources : [PLACEHOLDER_IMAGE];
+        const photos = window.RREStorefront?.getCatalogSnapshot()?.photos;
+        const sources = photos?.[String(product.item_id)]?.map(photo => photo.card) || [];
+        return sources.length ? sources : [PLACEHOLDER_IMAGE];
     }
 
     function installCarouselStyles() {
@@ -312,12 +251,7 @@
     }
 
     function productForCard(card) {
-        const itemId = Number(card.dataset.storefrontItemId);
-        if (Number.isInteger(itemId) && productsByItemId.has(itemId)) {
-            return productsByItemId.get(itemId);
-        }
-
-        return productsByName.get(matchingName(cardTitle(card))) || null;
+        return productsByItemId.get(Number(card.dataset.storefrontItemId)) || null;
     }
 
     function ensureCardNavigation(card, product = null) {
@@ -338,7 +272,7 @@
                 title.replaceChildren(link);
             }
             link.href = detailPath;
-            link.setAttribute('aria-label', `View details for ${product?.public_name || cardTitle(card)}`);
+            link.setAttribute('aria-label', `View details for ${product?.public_name || 'Product'}`);
         }
 
         if (card.dataset.storefrontNavigationBound === 'true') return;
@@ -383,27 +317,9 @@
             const isGenerated = card.hasAttribute('data-storefront-generated');
 
             if (!product) {
-                const fallbackPath = staticDetailPath(card);
-                if (fallbackPath && !isGenerated) {
-                    card.hidden = false;
-                    ensureCardNavigation(card);
-                    return;
-                }
-
-                if (isGenerated) {
-                    // The main storefront reconciles generated tiles on refresh.
-                    if (!mainStorefront?.getCatalogSnapshot) card.remove();
-                } else card.hidden = true;
+                card.remove();
                 return;
             }
-
-            card.hidden = false;
-            card.dataset.storefrontItemId = String(product.item_id);
-
-            const price = card.querySelector('.product-info .price, .price');
-            const nextPrice = productPrice(product);
-            if (price && price.textContent !== nextPrice) price.textContent = nextPrice;
-
             applyProductPhotos(card, product);
             ensureCardNavigation(card, product);
         });
@@ -413,9 +329,6 @@
         productsByItemId = new Map(
             catalog.map(product => [Number(product.item_id), product])
         );
-        productsByName = new Map(
-            catalog.map(product => [matchingName(product.public_name), product])
-        );
         catalogReady = true;
     }
 
@@ -424,54 +337,20 @@
         applyCatalogState();
     }
 
-    async function refresh({ refreshStorefront = true } = {}) {
-        if (refreshPromise) return refreshPromise;
-        refreshPromise = (async () => {
-            try {
-                await loadProductThumbnails();
-                if (window.RREStorefront?.getCatalogSnapshot && window.RREStorefront?.refresh) {
-                    const snapshot = window.RREStorefront.getCatalogSnapshot();
-                    // Browser focus and visibility events often fire together;
-                    // throttle background catalog reads, including after errors.
-                    if (refreshStorefront && Date.now() - snapshot.lastAttempt >= 60000) {
-                        await window.RREStorefront.refresh();
-                    }
-                    const catalog = window.RREStorefront.getCatalogSnapshot().products;
-                    // The main storefront may still be loading. Its completion
-                    // event will update these cards without another request.
-                    if (Array.isArray(catalog)) useCatalog(catalog);
-                    return;
-                }
-
-                // Standalone compatibility for legacy pages without storefront.js.
-                const response = await fetch(CATALOG_URL, {
-                    method: 'POST',
-                    headers: {
-                        apikey: SUPABASE_PUBLISHABLE_KEY,
-                        'Content-Type': 'application/json'
-                    },
-                    body: '{}',
-                    cache: 'no-store'
-                });
-                if (!response.ok) throw new Error(`Catalog request failed (${response.status})`);
-                const catalog = await response.json();
-                if (!Array.isArray(catalog)) throw new Error('Catalog response was invalid.');
-                useCatalog(catalog);
-            } catch (error) {
-                console.warn('[storefront] item catalog sync unavailable', error);
-                applyCatalogState();
-            } finally {
-                refreshPromise = null;
-            }
-        })();
-        return refreshPromise;
+    async function refresh() {
+        const main = window.RREStorefront;
+        if (!main) return;
+        const snapshot = main.getCatalogSnapshot();
+        if (Date.now() - snapshot.lastAttempt >= 60000) await main.refresh();
+        const products = main.getCatalogSnapshot().products;
+        if (Array.isArray(products)) useCatalog(products);
     }
 
     window.addEventListener('rre:catalog-updated', event => {
         const products = event.detail?.products;
         if (!Array.isArray(products)) return;
         setCatalog(products);
-        void loadProductThumbnails().then(applyCatalogState);
+        applyCatalogState();
     });
 
     installCarouselStyles();
