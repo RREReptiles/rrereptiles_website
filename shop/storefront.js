@@ -347,7 +347,11 @@
         const stock = document.createElement('p');
         stock.className = 'storefront-stock';
         stock.dataset.storefrontStockLabel = '';
-        stock.textContent = product?.in_stock ? 'In stock' : 'Out of stock';
+        stock.textContent = product?.in_stock
+            ? product.show_quantity === true
+                ? 'In stock (' + Math.max(0, Number(product.available_quantity || 0)) + ' available)'
+                : 'In stock'
+            : 'Out of stock';
         info.appendChild(stock);
 
         if (product?.in_stock && purchaseMode(product) === 'checkout') {
@@ -397,6 +401,7 @@
         markCardAvailability(card, product);
         return card;
     }
+
 
 
 

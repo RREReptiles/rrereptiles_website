@@ -321,7 +321,11 @@
         setVisibleText(shortDescription, fullDescription && shortCopy !== fullDescription ? shortCopy : '');
 
         price.textContent = productPrice(product);
-        stock.textContent = product.in_stock ? 'In stock' : 'Out of stock';
+        stock.textContent = product.in_stock
+            ? product.show_quantity === true
+                ? 'In stock (' + Math.max(0, Number(product.available_quantity || 0)) + ' available)'
+                : 'In stock'
+            : 'Out of stock';
         stock.classList.toggle('available', Boolean(product.in_stock));
 
         if (!product.in_stock) {
