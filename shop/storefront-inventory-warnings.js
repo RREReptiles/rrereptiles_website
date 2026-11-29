@@ -117,33 +117,18 @@
         window.requestAnimationFrame(applyWarnings);
     }
 
-    async function loadCatalog() {
-        try {
-            const response = await fetch(CATALOG_URL, {
-                method: 'POST',
-                headers: {
-                    apikey: SUPABASE_PUBLISHABLE_KEY,
-                    'Content-Type': 'application/json'
-                },
-                body: '{}'
-            });
-            if (!response.ok) throw new Error(`Catalog request failed (${response.status})`);
-
-            const rows = await response.json();
-            if (!Array.isArray(rows)) throw new Error('Catalog response was invalid.');
-
-            products.clear();
-            rows.forEach(product => products.set(Number(product.item_id), product));
-            queueApply();
-        } catch (error) {
-            console.warn('[storefront] inventory warnings unavailable', error);
-        }
+    function useCatalog(rows) {
+        products.clear();
+        if (Array.isArray(rows)) rows.forEach(product => products.set(Number(product.item_id), product));
+        queueApply();
     }
+
+    window.addEventListener('rre:catalog-updated', event => useCatalog(event.detail?.products));
 
     function init() {
         const observer = new MutationObserver(queueApply);
         observer.observe(document.body, { childList: true, subtree: true });
-        loadCatalog();
+        useCatalog(window.RREStorefront?.getCatalogSnapshot()?.products);
         queueApply();
     }
 

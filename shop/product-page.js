@@ -61,9 +61,8 @@
     }
 
     function productPrice(product) {
-        const display = textValue(product.display_price_text);
-        if (display) return display.replace(/\.00(?=\s|$)/, '');
-        return currency.format(Number(product.price || 0));
+        const amount = Number(product.price);
+        return Number.isFinite(amount) && amount > 0 ? currency.format(amount) : 'Contact for pricing';
     }
 
     function setVisibleText(element, value) {
@@ -221,18 +220,7 @@
             rememberedSources = [];
         }
 
-        const existingSources = Array.from(gallery.querySelectorAll('img'))
-            .map(image => image.getAttribute('src'))
-            .filter(Boolean);
-        const fallbackSources = [...rememberedSources, ...existingSources]
-            .map(imageSource)
-            .filter(source => source && !isSupabaseStorageImage(source));
-        const thumbnails = productThumbnails[String(product?.item_id || document.body.dataset.storefrontItemId)];
-        const manifestSources = thumbnails?.gallery?.map(photo => photo.detail) || [thumbnails?.detail];
-        const verifiedSources = manifestSources.filter(source => source?.startsWith('/images/'));
-        const sources = Array.from(new Set(
-            verifiedSources.length ? verifiedSources : fallbackSources
-        ));
+        const sources = (product?.verifiedPhotos || []).map(photo => photo.detail);
         if (sources.length === 0) sources.push(PLACEHOLDER_IMAGE);
         gallery.dataset.gallerySources = JSON.stringify(sources);
         gallery.classList.remove('has-thumbnails');
@@ -386,9 +374,22 @@
             ));
             if (!product) throw new Error('Product is no longer published.');
             document.body.dataset.storefrontItemId = String(product.item_id);
+            const { verifiedGallery } = await import('/shop/catalog-photos.mjs?v=20261128-authority-1');
+            product.verifiedPhotos = await verifiedGallery(product, productThumbnails).catch(() => []);
             applyProduct(product, layout);
+            document.querySelector('.product-detail')?.removeAttribute('hidden');
         } catch (error) {
             console.error('[product-page] catalog error', error);
+            document.title = 'Product unavailable | Red Rocks Exotic Reptiles';
+            const heading = document.querySelector('.product-detail-copy h1');
+            if (heading) heading.textContent = 'Product unavailable';
+            const price = document.querySelector('[data-product-price]');
+            if (price) price.textContent = '';
+            prepareProductGallery();
+            document.querySelectorAll('script[type="application/ld+json"]').forEach(script => {
+                if (script.textContent.includes('"Product"')) script.remove();
+            });
+            document.querySelector('.product-detail')?.removeAttribute('hidden');
             setVisibleText(layout.description, 'Current product details are unavailable. Please refresh or contact us.');
             setVisibleText(layout.shortDescription, '');
             setVisibleText(layout.fulfillment, '');

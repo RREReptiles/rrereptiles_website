@@ -64,7 +64,9 @@ jobs:
 
       - name: Test catalog photo import
         if: steps.photo_check.outputs.skip != 'true'
-        run: python -m unittest discover -s scripts -p 'test_*.py'
+        run: |
+          python -m unittest discover -s scripts -p 'test_*.py'
+          node --test scripts/test_catalog_photos.mjs
 
       - name: Generate integrated SEO pages
         if: steps.photo_check.outputs.skip != 'true'
@@ -84,12 +86,7 @@ jobs:
                 if [ "$status" -ne 42 ]; then exit "$status"; fi
               fi
             fi
-            python scripts/build_seo_integrated.py --catalog-fixture "$catalog"
-            python scripts/postprocess_seo_integration.py
-            python scripts/generate_product_descriptions.py
-            python scripts/patch_product_gallery.py
-            python scripts/clean_product_pages.py
-            python scripts/scrub_private_backend_name.py
+            python scripts/build_inventory_pages.py --catalog-fixture "$catalog"
           else
             status=$?
             if [ "$status" -ne 42 ]; then exit "$status"; fi

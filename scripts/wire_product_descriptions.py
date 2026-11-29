@@ -47,9 +47,8 @@ def write_product_script() -> None:
     }}
 
     function productPrice(product) {{
-        const display = textValue(product.display_price_text);
-        if (display) return display.replace(/\\.00(?=\\s|$)/, '');
-        return currency.format(Number(product.price || 0));
+        const amount = Number(product.price);
+        return Number.isFinite(amount) && amount > 0 ? currency.format(amount) : 'Contact for pricing';
     }}
 
     function setVisibleText(element, value) {{

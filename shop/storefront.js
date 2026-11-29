@@ -11,15 +11,6 @@
         currency: 'USD'
     });
 
-    const STATIC_NAME_ALIASES = new Map([
-        ['small metal tongs', 'metal tongs'],
-        ['round flat hide', 'flat hides']
-    ]);
-
-    const CATALOG_IMAGE_OVERRIDES = new Set([
-        'rotala indica orange juice',
-        'anacharis'
-    ]);
 
     const state = {
         products: new Map(),
@@ -29,11 +20,12 @@
         animalSort: 'featured'
     };
     let productThumbnails = {};
+    let verifiedPhotos = {};
 
     async function loadProductThumbnails() {
         try {
             const response = await fetch(THUMBNAIL_MANIFEST_URL, { cache: 'no-cache' });
-            if (response.ok) productThumbnails = await response.json();
+            productThumbnails = response.ok ? await response.json() : {};
         } catch (_) {
             productThumbnails = {};
         }
@@ -64,21 +56,12 @@
             .replaceAll("'", '&#039;');
     }
 
-    function normalizeName(value) {
-        return String(value || '')
-            .toLowerCase()
-            .replaceAll('&', 'and')
-            .replace(/[^a-z0-9]+/g, ' ')
-            .trim();
-    }
 
-    function matchingName(value) {
-        const normalized = normalizeName(value);
-        return STATIC_NAME_ALIASES.get(normalized) || normalized;
-    }
+
+
 
     function productImage(product) {
-        return productThumbnails[String(product.item_id)]?.card || '/images/Logo.svg';
+        return verifiedPhotos[String(product.item_id)]?.[0]?.card || '/images/Logo.svg';
     }
 
     function productDetailUrl(product) {
@@ -103,9 +86,8 @@
 
 
     function productPrice(product) {
-        const display = String(product.display_price_text || '').trim();
-        if (display) return display.replace(/\.00(?=\s|$)/, '');
-        return currency.format(Number(product.price || 0));
+        const amount = Number(product.price);
+        return Number.isFinite(amount) && amount > 0 ? currency.format(amount) : 'Contact for pricing';
     }
 
     function isLocalPickupOnly(product) {
@@ -299,6 +281,8 @@
                 loadProductThumbnails()
             ]);
             if (!Array.isArray(products)) throw new Error('Catalog response was invalid.');
+            const { verifiedCatalogPhotos } = await import('/shop/catalog-photos.mjs?v=20261128-authority-1');
+            verifiedPhotos = await verifiedCatalogPhotos(products, productThumbnails);
             state.products = new Map(products.map(product => [Number(product.item_id), product]));
             state.loaded = true;
             lastCatalogSuccess = Date.now();
@@ -311,6 +295,12 @@
             return products;
         } catch (error) {
             console.error('[storefront] catalog error', error);
+            state.products.clear();
+            state.loaded = false;
+            verifiedPhotos = {};
+            renderProducts([]);
+            renderCart();
+            window.dispatchEvent(new CustomEvent("rre:catalog-updated", { detail: { products: [] } }));
             status.hidden = false;
             status.innerHTML = 'We could not load current inventory. Please refresh or <a href="mailto:rrereptiles@gmail.com">contact us</a>.';
             return null;
@@ -330,18 +320,13 @@
     function getCatalogSnapshot() {
         return {
             products: state.loaded ? Array.from(state.products.values()) : null,
+            photos: verifiedPhotos,
             lastAttempt: lastCatalogAttempt,
             lastSuccess: lastCatalogSuccess
         };
     }
 
-    function findStaticCard(panel, product) {
-        const target = matchingName(product.public_name);
-        return Array.from(panel.querySelectorAll('.product-card:not([data-storefront-generated])')).find(card => {
-            const title = card.querySelector('.product-info h3, h3');
-            return matchingName(title?.textContent) === target;
-        }) || null;
-    }
+
 
     function markCardAvailability(card, product = null) {
         if (product) syncProductDetailLink(card, product);
@@ -413,30 +398,10 @@
         return card;
     }
 
-    function syncStaticCardImage(card, product) {
-        const imageUrl = productImage(product);
-        const currentImage = card.querySelector('img.product-img');
-        const placeholder = card.querySelector('div.product-img');
-        const shouldReplaceHardcodedImage = CATALOG_IMAGE_OVERRIDES.has(matchingName(product.public_name));
 
-        if (currentImage && (productThumbnails[String(product.item_id)] || shouldReplaceHardcodedImage)) {
-            currentImage.src = imageUrl;
-            currentImage.alt = product.public_name;
-            currentImage.loading = 'lazy';
-            currentImage.decoding = 'async';
-            return;
-        }
 
-        if (!placeholder) return;
 
-        const image = document.createElement('img');
-        image.src = imageUrl;
-        image.alt = product.public_name;
-        image.className = 'product-img';
-        image.loading = 'lazy';
-        image.decoding = 'async';
-        placeholder.replaceWith(image);
-    }
+
 
 
 
@@ -685,26 +650,17 @@
     }
 
     function renderProducts(products) {
-        document.querySelectorAll('.product-card[data-storefront-generated]').forEach(card => card.remove());
-
-        const staticCards = document.querySelectorAll('#page-shop .shop-category .product-card');
-        staticCards.forEach(card => markCardAvailability(card));
-
+        document.querySelectorAll('#page-shop .shop-category .product-card').forEach(card => card.remove());
+        const seen = new Set();
         products.forEach(product => {
+            const id = Number(product.item_id);
+            if (seen.has(id)) return;
+            seen.add(id);
             const category = storefrontCategory(product);
-            const panel = document.getElementById(`shop-${category}`)
+            const panel = document.getElementById('shop-' + category)
                 || document.getElementById('shop-husbandry-supplies');
             const grid = panel?.querySelector('.product-grid');
-            if (!panel || !grid) return;
-
-            const existing = findStaticCard(panel, product);
-            if (existing) {
-                existing.dataset.storefrontItemId = String(product.item_id);
-                syncStaticCardImage(existing, product);
-                markCardAvailability(existing, product);
-            } else {
-                grid.appendChild(generatedCard(product));
-            }
+            if (grid) grid.appendChild(generatedCard(product));
         });
 
         renderAnimalBrowseControls(products);
@@ -965,7 +921,7 @@
     }
 
     function beginCheckout() {
-        if (state.cart.length === 0) return;
+        if (!state.loaded || state.cart.length === 0) return;
         const preview = new URLSearchParams(window.location.search).get('storefront-preview') === '1';
         window.location.assign(`/checkout.html${preview ? '?storefront-preview=1' : ''}`);
     }

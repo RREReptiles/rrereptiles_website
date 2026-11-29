@@ -217,7 +217,7 @@ def patch_product_script_shell() -> bool:
 
 def clean_supporting_copy() -> int:
     changed = 0
-    for path in (ROOT / "index.html", ROOT / "llms.txt"):
+    for path in (ROOT / "llms.txt",):
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8")
