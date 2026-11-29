@@ -80,18 +80,31 @@
         const traits = textValue(details?.traits);
         if (!birthDate && !traits) return;
 
+        // Reorder date-only ISO strings without a timezone conversion.
+        const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
+        const displayDate = isoDate ? isoDate[2] + '/' + isoDate[3] + '/' + isoDate[1] : birthDate;
         const section = document.createElement('section');
         section.dataset.animalDetails = '';
         const heading = document.createElement('h2');
         heading.textContent = 'Animal Details';
         const list = document.createElement('dl');
-        for (const [label, value] of [['Birth / hatch date', birthDate], ['Traits', traits]]) {
+        for (const [label, value, kind] of [['Birth / hatch date', displayDate, 'date'], ['Traits', traits, 'traits']]) {
             if (!value) continue;
+            const field = document.createElement('div');
+            field.className = 'animal-detail-field';
             const name = document.createElement('dt');
             name.textContent = label;
             const detail = document.createElement('dd');
-            detail.textContent = value;
-            list.append(name, detail);
+            if (kind === 'date' && isoDate) {
+                const time = document.createElement('time');
+                time.dateTime = birthDate;
+                time.textContent = value;
+                detail.append(time);
+            } else {
+                detail.textContent = value;
+            }
+            field.append(name, detail);
+            list.append(field);
         }
         section.append(heading, list);
         description.insertAdjacentElement('afterend', section);
@@ -153,21 +166,46 @@
         style.dataset.productDetailCarouselStyles = '';
         style.textContent = `
             [data-animal-details] {
-                margin: 1rem 0;
+                margin: 1.15rem 0;
+                padding: 1rem;
+                border: 1px solid var(--border, #d8d0bf);
+                border-radius: 12px;
+                background: #faf8f3;
             }
             [data-animal-details] h2 {
                 font-size: 1rem;
-                margin: 0 0 .5rem;
+                font-weight: 800;
+                line-height: 1.3;
+                color: var(--accent, #9e1403);
+                margin: 0 0 .8rem;
             }
             [data-animal-details] dl {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+                gap: .6rem;
                 margin: 0;
             }
+            [data-animal-details] .animal-detail-field {
+                min-width: 0;
+                padding: .65rem .8rem;
+                border: 1px solid var(--border, #d8d0bf);
+                border-radius: 8px;
+                background: var(--surface, #fff);
+            }
             [data-animal-details] dt {
-                font-weight: 600;
+                font-size: .75rem;
+                font-weight: 700;
+                line-height: 1.4;
+                color: var(--muted, #595959);
+                margin: 0 0 .25rem;
             }
             [data-animal-details] dd {
-                margin: 0 0 .5rem;
+                font-size: 1rem;
+                font-weight: 600;
+                line-height: 1.45;
+                margin: 0;
                 overflow-wrap: anywhere;
+                white-space: pre-line;
             }
             .product-gallery {
                 display: block !important;
