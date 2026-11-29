@@ -78,7 +78,11 @@
         const details = product.animal_group ? product.animal_details : null;
         const birthDate = textValue(details?.birth_date);
         const traits = textValue(details?.traits);
-        if (!birthDate && !traits) return;
+        const nameId = textValue(details?.name_id);
+        const grams = details?.weight_grams;
+        const weight = typeof grams === 'number' && Number.isFinite(grams) && grams > 0
+            ? String(grams) + ' g' : '';
+        if (!birthDate && !traits && !nameId && !weight) return;
 
         // Reorder date-only ISO strings without a timezone conversion.
         const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
@@ -88,7 +92,12 @@
         const heading = document.createElement('h2');
         heading.textContent = 'Animal Details';
         const list = document.createElement('dl');
-        for (const [label, value, kind] of [['Birth / hatch date', displayDate, 'date'], ['Traits', traits, 'traits']]) {
+        for (const [label, value, kind] of [
+            ['Name/ID', nameId, 'name'],
+            ['Birth / hatch date', displayDate, 'date'],
+            ['Weight', weight, 'weight'],
+            ['Traits', traits, 'traits']
+        ]) {
             if (!value) continue;
             const field = document.createElement('div');
             field.className = 'animal-detail-field';
