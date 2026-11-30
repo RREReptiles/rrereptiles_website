@@ -81,8 +81,9 @@
             title.replaceChildren(link);
         }
         link.href = productDetailUrl(product);
-        const animalId = card.querySelector('.storefront-animal-id')?.textContent;
-        link.setAttribute('aria-label', `View details for ${product.public_name}${animalId ? ` ${animalId}` : ''}`);
+        link.setAttribute('aria-label', `View details for ${product.public_name}`);
+        const animalId = card.querySelector('.storefront-animal-id');
+        if (animalId) link.setAttribute('aria-describedby', animalId.id);
     }
 
 
@@ -398,7 +399,7 @@
             <img src="${escapeHtml(productImage(product))}" alt="${escapeHtml(product.public_name)}" class="product-img" loading="lazy" decoding="async">
             <div class="product-info">
                 <h3>${escapeHtml(product.public_name)}</h3>
-                ${animalId ? `<p class="storefront-animal-id">(${escapeHtml(animalId)})</p>` : ''}
+                ${animalId ? `<p class="storefront-animal-id" id="storefront-animal-id-${escapeHtml(product.item_id)}">(${escapeHtml(animalId)})</p>` : ''}
                 ${description ? `<p class="species">${escapeHtml(description)}</p>` : ''}
                 <span class="price">${escapeHtml(productPrice(product))}</span>
             </div>
