@@ -81,7 +81,8 @@
             title.replaceChildren(link);
         }
         link.href = productDetailUrl(product);
-        link.setAttribute('aria-label', `View details for ${product.public_name}`);
+        const animalId = card.querySelector('.storefront-animal-id')?.textContent;
+        link.setAttribute('aria-label', `View details for ${product.public_name}${animalId ? ` ${animalId}` : ''}`);
     }
 
 
@@ -390,10 +391,14 @@
         card.dataset.storefrontGenerated = 'true';
         card.dataset.storefrontItemId = String(product.item_id);
         const description = product.short_description || product.description || '';
+        const animalId = storefrontCategory(product) === 'animals'
+            ? String(product.animal_details?.name_id ?? '').trim()
+            : '';
         card.innerHTML = `
             <img src="${escapeHtml(productImage(product))}" alt="${escapeHtml(product.public_name)}" class="product-img" loading="lazy" decoding="async">
             <div class="product-info">
                 <h3>${escapeHtml(product.public_name)}</h3>
+                ${animalId ? `<p class="storefront-animal-id">(${escapeHtml(animalId)})</p>` : ''}
                 ${description ? `<p class="species">${escapeHtml(description)}</p>` : ''}
                 <span class="price">${escapeHtml(productPrice(product))}</span>
             </div>
