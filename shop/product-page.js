@@ -78,11 +78,10 @@
         const details = product.animal_group ? product.animal_details : null;
         const birthDate = textValue(details?.birth_date);
         const traits = textValue(details?.traits);
-        const nameId = textValue(details?.name_id);
         const grams = details?.weight_grams;
         const weight = typeof grams === 'number' && Number.isFinite(grams) && grams > 0
             ? String(grams) + ' g' : '';
-        if (!birthDate && !traits && !nameId && !weight) return;
+        if (!birthDate && !traits && !weight) return;
 
         // Reorder date-only ISO strings without a timezone conversion.
         const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
@@ -93,7 +92,6 @@
         heading.textContent = 'Animal Details';
         const list = document.createElement('dl');
         for (const [label, value, kind] of [
-            ['Name/ID', nameId, 'name'],
             ['Birth / hatch date', displayDate, 'date'],
             ['Weight', weight, 'weight'],
             ['Traits', traits, 'traits']
@@ -174,6 +172,12 @@
         const style = document.createElement('style');
         style.dataset.productDetailCarouselStyles = '';
         style.textContent = `
+            .product-detail-copy .product-animal-id {
+                margin: -.4rem 0 .75rem;
+                font-size: 1rem;
+                color: var(--muted, #595959);
+                overflow-wrap: anywhere;
+            }
             [data-animal-details] {
                 margin: 1.15rem 0;
                 padding: 1rem;
@@ -471,6 +475,14 @@
             const { verifiedGallery } = await import('/shop/catalog-photos.mjs?v=20261128-authority-1');
             product.verifiedPhotos = await verifiedGallery(product, productThumbnails).catch(() => []);
             applyProduct(product, layout);
+            const animalId = product.animal_group ? textValue(product.animal_details?.name_id) : '';
+            const heading = document.querySelector('.product-detail-copy h1');
+            if (animalId && heading) {
+                const subtitle = document.createElement('p');
+                subtitle.className = 'product-animal-id';
+                subtitle.textContent = `(${animalId})`;
+                heading.insertAdjacentElement('afterend', subtitle);
+            }
             document.querySelector('.product-detail')?.removeAttribute('hidden');
         } catch (error) {
             console.error('[product-page] catalog error', error);
