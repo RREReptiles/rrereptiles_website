@@ -4,7 +4,7 @@
     const animalGenders = new Map([
         ['male', { symbol: '♂', label: 'Male' }],
         ['female', { symbol: '♀', label: 'Female' }],
-        ['unknown', { symbol: '?', label: 'Unknown' }],
+        ['unknown', { symbol: '', label: 'Unknown' }],
         ['mixed', { symbol: '♂♀', label: 'Mixed' }],
     ]);
 
@@ -111,7 +111,7 @@
             const name = document.createElement('dt');
             name.textContent = label;
             const detail = document.createElement('dd');
-            if (kind === 'gender') {
+            if (kind === 'gender' && gender.symbol) {
                 const symbol = document.createElement('span');
                 symbol.setAttribute('aria-hidden', 'true');
                 symbol.textContent = gender.symbol + ' ';

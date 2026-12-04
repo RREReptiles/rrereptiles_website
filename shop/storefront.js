@@ -4,7 +4,6 @@
     const animalGenders = new Map([
         ['male', { symbol: '♂', label: 'Male' }],
         ['female', { symbol: '♀', label: 'Female' }],
-        ['unknown', { symbol: '?', label: 'Unknown' }],
         ['mixed', { symbol: '♂♀', label: 'Mixed' }],
     ]);
 
@@ -404,7 +403,7 @@
             ? String(product.animal_details?.name_id ?? '').trim()
             : '';
         const gender = product.animal_group
-            ? animalGenders.get(product.animal_details?.gender) ?? animalGenders.get('unknown')
+            ? animalGenders.get(product.animal_details?.gender)
             : null;
         const title = `<h3>${escapeHtml(product.public_name)}</h3>`;
         const titleWithGender = gender
