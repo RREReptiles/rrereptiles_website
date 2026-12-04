@@ -1,6 +1,13 @@
 (() => {
     'use strict';
 
+    const animalGenders = new Map([
+        ['male', { symbol: '♂', label: 'Male' }],
+        ['female', { symbol: '♀', label: 'Female' }],
+        ['unknown', { symbol: '?', label: 'Unknown' }],
+        ['mixed', { symbol: '♂♀', label: 'Mixed' }],
+    ]);
+
     const SUPABASE_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_w1szxATkVRFs2JBQOyG8rg_ULipgOPv';
     const CATALOG_URL = `${SUPABASE_URL}/rest/v1/rpc/get_storefront_catalog`;
@@ -82,8 +89,9 @@
         }
         link.href = productDetailUrl(product);
         link.setAttribute('aria-label', `View details for ${product.public_name}`);
-        const animalId = card.querySelector('.storefront-animal-id');
-        if (animalId) link.setAttribute('aria-describedby', animalId.id);
+        const descriptionIds = Array.from(card.querySelectorAll('.storefront-animal-id, .storefront-animal-gender'),
+            detail => detail.id);
+        if (descriptionIds.length) link.setAttribute('aria-describedby', descriptionIds.join(' '));
     }
 
 
@@ -395,10 +403,21 @@
         const animalId = storefrontCategory(product) === 'animals'
             ? String(product.animal_details?.name_id ?? '').trim()
             : '';
+        const gender = product.animal_group
+            ? animalGenders.get(product.animal_details?.gender) ?? animalGenders.get('unknown')
+            : null;
+        const title = `<h3>${escapeHtml(product.public_name)}</h3>`;
+        const titleWithGender = gender
+            ? `<div class="storefront-animal-title">
+                ${title}
+                <span class="storefront-animal-gender" id="storefront-animal-gender-${escapeHtml(product.item_id)}"
+                    role="img" aria-label="Gender: ${gender.label}" title="${gender.label}">${gender.symbol}</span>
+            </div>`
+            : title;
         card.innerHTML = `
             <img src="${escapeHtml(productImage(product))}" alt="${escapeHtml(product.public_name)}" class="product-img" loading="lazy" decoding="async">
             <div class="product-info">
-                <h3>${escapeHtml(product.public_name)}</h3>
+                ${titleWithGender}
                 ${animalId ? `<p class="storefront-animal-id" id="storefront-animal-id-${escapeHtml(product.item_id)}">(${escapeHtml(animalId)})</p>` : ''}
                 ${description ? `<p class="species">${escapeHtml(description)}</p>` : ''}
                 <span class="price">${escapeHtml(productPrice(product))}</span>
