@@ -1,6 +1,13 @@
 (() => {
     'use strict';
 
+    const animalGenders = new Map([
+        ['male', { symbol: '♂', label: 'Male' }],
+        ['female', { symbol: '♀', label: 'Female' }],
+        ['unknown', { symbol: '?', label: 'Unknown' }],
+        ['mixed', { symbol: '♂♀', label: 'Mixed' }],
+    ]);
+
     const CATALOG_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co/rest/v1/rpc/get_storefront_catalog';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_w1szxATkVRFs2JBQOyG8rg_ULipgOPv';
     const PLACEHOLDER_IMAGE = '/images/Logo.svg';
@@ -75,13 +82,14 @@
     function renderAnimalDetails(product, description) {
         const previous = description.parentElement.querySelector('[data-animal-details]');
         previous?.remove();
-        const details = product.animal_group ? product.animal_details : null;
+        if (!product.animal_group) return;
+        const details = product.animal_details;
+        const gender = animalGenders.get(details?.gender) ?? animalGenders.get('unknown');
         const birthDate = textValue(details?.birth_date);
         const traits = textValue(details?.traits);
         const grams = details?.weight_grams;
         const weight = typeof grams === 'number' && Number.isFinite(grams) && grams > 0
             ? String(grams) + ' g' : '';
-        if (!birthDate && !traits && !weight) return;
 
         // Reorder date-only ISO strings without a timezone conversion.
         const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
@@ -92,6 +100,7 @@
         heading.textContent = 'Animal Details';
         const list = document.createElement('dl');
         for (const [label, value, kind] of [
+            ['Gender', gender.label, 'gender'],
             ['Birth / hatch date', displayDate, 'date'],
             ['Weight', weight, 'weight'],
             ['Traits', traits, 'traits']
@@ -102,7 +111,12 @@
             const name = document.createElement('dt');
             name.textContent = label;
             const detail = document.createElement('dd');
-            if (kind === 'date' && isoDate) {
+            if (kind === 'gender') {
+                const symbol = document.createElement('span');
+                symbol.setAttribute('aria-hidden', 'true');
+                symbol.textContent = gender.symbol + ' ';
+                detail.append(symbol, value);
+            } else if (kind === 'date' && isoDate) {
                 const time = document.createElement('time');
                 time.dateTime = birthDate;
                 time.textContent = value;
