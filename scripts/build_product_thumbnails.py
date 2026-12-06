@@ -241,11 +241,15 @@ def import_catalog_photos(catalog, previous, storage_origin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog-fixture", type=Path)
+    parser.add_argument(
+        "--allow-empty-catalog", action="store_true",
+        help="Allow an empty fixture from a verified complete catalog snapshot.",
+    )
     args = parser.parse_args()
     previous = read_manifest()
     if args.catalog_fixture:
         catalog = build_seo.fetch_catalog(args.catalog_fixture)
-        if not catalog:
+        if not catalog and not args.allow_empty_catalog:
             raise RuntimeError("The public catalog is empty. Existing photos were retained.")
         storage_origin = urlparse(build_seo.read_storefront_config()[0]).netloc
         import_catalog_photos(catalog, previous, storage_origin)

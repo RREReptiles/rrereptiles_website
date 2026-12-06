@@ -88,11 +88,11 @@ jobs:
             photo_revision="$RUNNER_TEMP/product-photo-revision.txt"
             python scripts/catalog_photo_publications.py --catalog "$catalog" \
                 --output "$approved" --revision-output "$photo_revision"
-            python scripts/build_product_thumbnails.py --catalog-fixture "$approved"
+            python scripts/build_product_thumbnails.py --catalog-fixture "$approved" --allow-empty-catalog
             cp "$photo_revision" shop/product-photo-revision.txt
           fi
           python scripts/build_inventory_pages.py --catalog-fixture "$catalog"
-          cp "$manifest" shop/catalog-publish.json"
+          cp "$manifest" shop/catalog-publish.json
 
       - name: Validate output
         if: steps.generate.outputs.generated == 'true'
