@@ -82,8 +82,7 @@ jobs:
             exit 0
           fi
 
-          if [ "$TARGET_BRANCH" = main ] &&
-             { [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; then
+          if [ "$TARGET_BRANCH" = main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             approved="$RUNNER_TEMP/approved-photo-catalog.json"
             photo_revision="$RUNNER_TEMP/product-photo-revision.txt"
             python scripts/catalog_photo_publications.py --catalog "$catalog" \
