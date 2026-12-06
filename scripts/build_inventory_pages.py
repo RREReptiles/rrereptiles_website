@@ -20,6 +20,9 @@ def build(catalog_path: Path) -> None:
         raise RuntimeError('Duplicate catalog identity; refusing to publish.')
     if any(not re.fullmatch(r'[a-z0-9-]+', slug) for slug in slugs):
         raise RuntimeError('Invalid catalog slug; refusing to publish.')
+    previous_html = {
+        path.name: path.read_bytes() for path in base.PRODUCTS_DIR.glob('*.html')
+    }
     urls = integrated.integrate_product_pages(products)
     post.patch_product_pages()
     for path in base.PRODUCTS_DIR.glob('*.html'):
@@ -31,11 +34,20 @@ def build(catalog_path: Path) -> None:
     sitemap = base.ROOT / 'sitemap.xml'
     namespace = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
     entries = []
+    product_lastmod = {}
     for entry in ET.parse(sitemap).getroot().findall('s:url', namespace):
         loc = entry.findtext('s:loc', namespaces=namespace)
-        if loc and not loc.startswith(base.BASE_URL + '/products/'):
-            entries.append((loc, entry.findtext('s:lastmod', namespaces=namespace)))
-    entries.extend((url, base.TODAY) for url in urls)
+        lastmod = entry.findtext('s:lastmod', namespaces=namespace)
+        if not loc:
+            continue
+        if loc.startswith(base.BASE_URL + '/products/'):
+            product_lastmod[loc] = lastmod
+        else:
+            entries.append((loc, lastmod))
+    for url in urls:
+        name = url.rsplit('/', 1)[-1]
+        unchanged = (base.PRODUCTS_DIR / name).read_bytes() == previous_html.get(name)
+        entries.append((url, product_lastmod.get(url) if unchanged else base.TODAY))
     base.write_sitemap(entries)
     # Change only the product list in llms.txt; keep the owner's other copy intact.
     llms = base.ROOT / 'llms.txt'

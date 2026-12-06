@@ -27,6 +27,7 @@
     };
     let productThumbnails = {};
     let verifiedPhotos = {};
+    let publishedSlugs = new Set();
 
     async function loadProductThumbnails() {
         try {
@@ -34,6 +35,16 @@
             productThumbnails = response.ok ? await response.json() : {};
         } catch (_) {
             productThumbnails = {};
+        }
+    }
+
+    async function loadPublishedSlugs() {
+        try {
+            const response = await fetch('/shop/catalog-publish.json', { cache: 'no-cache' });
+            const manifest = response.ok ? await response.json() : null;
+            publishedSlugs = new Set(Array.isArray(manifest?.slugs) ? manifest.slugs : []);
+        } catch (_) {
+            publishedSlugs = new Set();
         }
     }
 
@@ -72,7 +83,8 @@
 
     function productDetailUrl(product) {
         const slug = String(product?.slug || `item-${product?.item_id || 'product'}`);
-        return `/product.html?slug=${encodeURIComponent(slug)}`;
+        const encodedSlug = encodeURIComponent(slug);
+        return publishedSlugs.has(slug) ? `/products/${encodedSlug}.html` : `/product.html?slug=${encodedSlug}`;
     }
 
     function syncProductDetailLink(card, product) {
@@ -287,7 +299,8 @@
         try {
             const [products] = await Promise.all([
                 requestJson(CATALOG_URL, { method: 'POST', body: '{}' }),
-                loadProductThumbnails()
+                loadProductThumbnails(),
+                loadPublishedSlugs()
             ]);
             if (!Array.isArray(products)) throw new Error('Catalog response was invalid.');
             const { verifiedCatalogPhotos } = await import('/shop/catalog-photos.mjs?v=20261128-authority-1');

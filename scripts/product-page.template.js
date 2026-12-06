@@ -8,7 +8,7 @@
         ['mixed', { symbol: '♂♀', label: 'Mixed' }],
     ]);
 
-    const CATALOG_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co/rest/v1/rpc/get_storefront_catalog';
+    const PRODUCT_URL = 'https://zezpkoulxjagljjbyhhk.supabase.co/rest/v1/rpc/get_storefront_product';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_w1szxATkVRFs2JBQOyG8rg_ULipgOPv';
     const PLACEHOLDER_IMAGE = '/images/Logo.svg';
     let productThumbnails = {};
@@ -460,6 +460,45 @@
         );
     }
 
+    async function redirectToPublishedProduct(slug) {
+        try {
+            const response = await fetch('/shop/catalog-publish.json', { cache: 'no-cache' });
+            if (!response.ok) return false;
+            const manifest = await response.json();
+            if (!Array.isArray(manifest.slugs) || !manifest.slugs.includes(slug)) return false;
+            window.location.replace(`/products/${encodeURIComponent(slug)}.html`);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function updateProductMarkup(product) {
+        const price = Number(product?.price);
+        const validOffer = Number.isFinite(price) && price >= 0.005;
+        for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+            let data;
+            try {
+                data = JSON.parse(script.textContent);
+            } catch (_) {
+                continue;
+            }
+            if (!Array.isArray(data['@graph'])) continue;
+            const node = data['@graph'].find(entry => entry?.['@type'] === 'Product');
+            if (!node) continue;
+            if (!validOffer || !node.offers) {
+                data['@graph'] = data['@graph'].filter(entry => entry !== node);
+            } else {
+                node.name = product.public_name;
+                node.offers.price = price.toFixed(2);
+                node.offers.availability = product.in_stock
+                    ? 'https://schema.org/InStock'
+                    : 'https://schema.org/OutOfStock';
+            }
+            script.textContent = JSON.stringify(data);
+        }
+    }
+
     async function init() {
         renderSiteShell();
         const layout = prepareDescriptionLayout();
@@ -468,27 +507,29 @@
         const hasItemId = Number.isInteger(itemId) && itemId > 0;
         try {
             if (!hasItemId && !requestedSlug) throw new Error('Missing product identifier.');
+            if (!hasItemId && await redirectToPublishedProduct(requestedSlug)) return;
             await loadProductThumbnails();
             prepareProductGallery();
-            const response = await fetch(CATALOG_URL, {
+            const response = await fetch(PRODUCT_URL, {
                 method: 'POST',
                 headers: {
                     apikey: SUPABASE_PUBLISHABLE_KEY,
                     'Content-Type': 'application/json'
                 },
-                body: '{}',
+                body: JSON.stringify(hasItemId ? { p_item_id: itemId } : { p_slug: requestedSlug }),
                 cache: 'no-store'
             });
             const products = await response.json();
-            if (!response.ok || !Array.isArray(products)) throw new Error('Catalog response was invalid.');
-            const product = products.find(row => (
-                hasItemId ? Number(row.item_id) === itemId : textValue(row.slug) === requestedSlug
-            ));
+            if (!response.ok || !Array.isArray(products) || products.length > 1) {
+                throw new Error('Product response was invalid.');
+            }
+            const [product] = products;
             if (!product) throw new Error('Product is no longer published.');
             document.body.dataset.storefrontItemId = String(product.item_id);
             const { verifiedGallery } = await import('/shop/catalog-photos.mjs?v=20261128-authority-1');
             product.verifiedPhotos = await verifiedGallery(product, productThumbnails).catch(() => []);
             applyProduct(product, layout);
+            updateProductMarkup(product);
             const animalId = product.animal_group ? textValue(product.animal_details?.name_id) : '';
             const heading = document.querySelector('.product-detail-copy h1');
             if (animalId && heading) {
@@ -506,9 +547,7 @@
             const price = document.querySelector('[data-product-price]');
             if (price) price.textContent = '';
             prepareProductGallery();
-            document.querySelectorAll('script[type="application/ld+json"]').forEach(script => {
-                if (script.textContent.includes('"Product"')) script.remove();
-            });
+            updateProductMarkup(null);
             document.querySelector('.product-detail')?.removeAttribute('hidden');
             setVisibleText(layout.description, 'Current product details are unavailable. Please refresh or contact us.');
             setVisibleText(layout.shortDescription, '');
