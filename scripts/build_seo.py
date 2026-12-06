@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import quote, urlparse, unquote
@@ -63,9 +64,22 @@ def product_thumbnails(product: dict[str, Any]) -> dict:
         return {}
 
 
+def public_offer_price(product: dict[str, Any]) -> Decimal | None:
+    value = str(product.get("price"))
+    if not value.isascii() or "_" in value:
+        return None
+    try:
+        price = Decimal(value).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    except InvalidOperation:
+        return None
+    return price if price.is_finite() and price > 0 else None
+
+
 def display_price(product: dict[str, Any]) -> str:
-    price = float(product.get("price") or 0)
-    return f"${price:,.2f}" if price > 0 else "Contact for pricing"
+    price = public_offer_price(product)
+    return f"${price:,.2f}" if price is not None else "Contact for pricing"
 
 
 def website_photo(image: str | None) -> str | None:
@@ -545,39 +559,37 @@ def product_card(product: dict[str, Any]) -> str:
 </article>"""
 
 
-def product_schema(product: dict[str, Any]) -> dict[str, Any]:
-    name = compact_text(product.get("public_name"), "Website product")
-    images = [product_photo(product)]
-    data: dict[str, Any] = {
+def product_schema(product: dict[str, Any]) -> dict[str, Any] | None:
+    price = public_offer_price(product)
+    if price is None:
+        return None
+
+    url = product_url(product)
+    offer: dict[str, Any] = {
+        "@type": "Offer",
+        "url": url,
+        "priceCurrency": "USD",
+        "price": f"{price:.2f}",
+        "availability": availability_schema(product),
+        "itemCondition": "https://schema.org/NewCondition",
+        "seller": {"@id": f"{BASE_URL}/#business"},
+    }
+    if product.get("local_pickup_only"):
+        offer["availableDeliveryMethod"] = "https://purl.org/goodrelations/v1#DeliveryModePickUp"
+        offer["areaServed"] = {"@type": "State", "name": "Colorado"}
+
+    return {
         "@type": "Product",
-        "@id": f"{product_url(product)}#product",
-        "name": name,
+        "@id": f"{url}#product",
+        "name": compact_text(product.get("public_name"), "Website product"),
         "description": product_description(product),
-        "image": images,
+        "image": [product_photo(product)],
         "sku": str(product.get("item_id", "")),
         "category": CATEGORY_LABELS.get(compact_text(product.get("store_category")), "Reptile shop product"),
         "brand": {"@type": "Brand", "name": BUSINESS_NAME},
-        "url": product_url(product),
+        "url": url,
+        "offers": offer,
     }
-    try:
-        price = float(product.get("price") or 0)
-    except (TypeError, ValueError):
-        price = 0
-    if price > 0:
-        offer: dict[str, Any] = {
-            "@type": "Offer",
-            "url": product_url(product),
-            "priceCurrency": "USD",
-            "price": f"{price:.2f}",
-            "availability": availability_schema(product),
-            "itemCondition": "https://schema.org/NewCondition",
-            "seller": {"@id": f"{BASE_URL}/#business"},
-        }
-        if product.get("local_pickup_only"):
-            offer["availableDeliveryMethod"] = "https://purl.org/goodrelations/v1#DeliveryModePickUp"
-            offer["areaServed"] = {"@type": "State", "name": "Colorado"}
-        data["offers"] = offer
-    return data
 
 
 def write_product_pages(products: list[dict[str, Any]]) -> list[str]:
@@ -621,10 +633,11 @@ def write_product_pages(products: list[dict[str, Any]]) -> list[str]:
             (group["short"], f"{BASE_URL}/shop/{group_slug}.html"),
             (name, canonical),
         ]
-        graph = {
-            "@context": "https://schema.org",
-            "@graph": [product_schema(product), breadcrumb_schema(breadcrumbs), business_schema()],
-        }
+        schema = product_schema(product)
+        nodes = [breadcrumb_schema(breadcrumbs), business_schema()]
+        if schema is not None:
+            nodes.insert(0, schema)
+        graph = {"@context": "https://schema.org", "@graph": nodes}
         body = f"""<!DOCTYPE html>
 <html lang="en-US">
 <head>

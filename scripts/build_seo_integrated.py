@@ -221,13 +221,14 @@ def integrate_product_pages(products: list[dict]) -> list[str]:
             flags=re.DOTALL,
         )
 
-        graph = {
-            "@context": "https://schema.org",
-            "@graph": [base.product_schema(product), base.business_schema()],
-        }
+        schema = base.product_schema(product)
+        nodes = [base.business_schema()]
+        if schema is not None:
+            nodes.insert(0, schema)
+        graph = {"@context": "https://schema.org", "@graph": nodes}
         text = re.sub(
             r'<script type="application/ld\+json">.*?</script>',
-            f'<script type="application/ld+json">{base.json_script(graph)}</script>',
+            lambda _: f'<script type="application/ld+json">{base.json_script(graph)}</script>',
             text,
             count=1,
             flags=re.DOTALL,
