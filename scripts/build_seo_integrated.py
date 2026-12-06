@@ -146,10 +146,7 @@ def original_footer() -> str:
 def product_action(product: dict) -> str:
     mode = effective_purchase_mode(product)
     if product.get("in_stock") and mode == "checkout":
-        return (
-            f'<a class="button" href="/?add={base.escape(product.get("item_id"))}#shop">'
-            "Add to Cart</a>"
-        )
+        return '<a class="button" data-product-action aria-disabled="true">Checking availability…</a>'
     if product.get("in_stock") and mode == "inquiry":
         subject = quote(f"Inquiry about {base.compact_text(product.get('public_name'), 'product')}")
         return f'<a class="button" href="mailto:{base.BUSINESS_EMAIL}?subject={subject}">Inquire</a>'
@@ -185,6 +182,7 @@ def integrate_product_pages(products: list[dict]) -> list[str]:
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8")
+        text = text.replace('<article class="product-detail" hidden>', '<article class="product-detail">', 1)
 
         text = re.sub(
             r'<header class="site-header">.*?</header>',
@@ -365,7 +363,7 @@ def validate(products: list[dict]) -> None:
             raise RuntimeError("Legacy product action labels remain.")
         if 'class="breadcrumbs"' in sample:
             raise RuntimeError("Visible shell breadcrumbs remain.")
-        if "/?add=" not in sample and ">Inquire</a>" not in sample and ">Out of Stock</button>" not in sample:
+        if not any(action in sample for action in ("Checking availability…", ">Inquire</a>", ">Out of Stock</button>")):
             raise RuntimeError("Product page is not connected to storefront purchase logic.")
 
 

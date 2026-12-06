@@ -103,7 +103,14 @@ class ProductSchemaTest(unittest.TestCase):
 class CheckedInProductSchemaTest(unittest.TestCase):
     def test_checked_in_product_graphs_match_visible_fields(self):
         paths = sorted(seo.PRODUCTS_DIR.glob("*.html"))
-        self.assertTrue(paths)
+        sitemap = ET.parse(seo.ROOT / "sitemap.xml").getroot()
+        prefix = f"{seo.BASE_URL}/products/"
+        urls = {
+            node.text.removeprefix(prefix)
+            for node in sitemap.findall("{*}url/{*}loc")
+            if node.text and node.text.startswith(prefix)
+        }
+        self.assertEqual({path.name for path in paths}, urls)
         for path in paths:
             with self.subTest(page=path.name):
                 html = path.read_text(encoding="utf-8")

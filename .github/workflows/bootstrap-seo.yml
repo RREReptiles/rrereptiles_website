@@ -46,11 +46,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Check saved photo revision
-        id: photo_check
-        if: github.event_name == 'schedule' && github.event.schedule == '7,17,27,37,47,57 * * * *'
+      - name: Check public catalog revision
+        id: catalog_check
+        if: github.event_name == 'schedule'
         run: |
-          if python scripts/catalog_photo_publications.py --check; then
+          if python scripts/seo_catalog_gate.py --check; then
             echo 'skip=false' >> "$GITHUB_OUTPUT"
           else
             status=$?
@@ -59,41 +59,42 @@ jobs:
           fi
 
       - name: Install thumbnail encoder
-        if: steps.photo_check.outputs.skip != 'true'
+        if: steps.catalog_check.outputs.skip != 'true'
         run: python -m pip install Pillow==12.3.0
 
       - name: Test catalog photo import
-        if: steps.photo_check.outputs.skip != 'true'
+        if: steps.catalog_check.outputs.skip != 'true'
         run: |
           python -m unittest discover -s scripts -p 'test_*.py'
           node --test scripts/test_catalog_photos.mjs
 
       - name: Generate integrated SEO pages
-        if: steps.photo_check.outputs.skip != 'true'
+        id: generate
+        if: steps.catalog_check.outputs.skip != 'true'
         run: |
           catalog="$RUNNER_TEMP/storefront-catalog.json"
-          if python scripts/seo_catalog_gate.py --output "$catalog"; then
-            if [ "$TARGET_BRANCH" = main ] &&
-               { [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; then
-              approved="$RUNNER_TEMP/approved-photo-catalog.json"
-              revision="$RUNNER_TEMP/product-photo-revision.txt"
-              if python scripts/catalog_photo_publications.py --catalog "$catalog" \
-                  --output "$approved" --revision-output "$revision"; then
-                python scripts/build_product_thumbnails.py --catalog-fixture "$approved"
-                cp "$revision" shop/product-photo-revision.txt
-              else
-                status=$?
-                if [ "$status" -ne 42 ]; then exit "$status"; fi
-              fi
-            fi
-            python scripts/build_inventory_pages.py --catalog-fixture "$catalog"
+          manifest="$RUNNER_TEMP/catalog-publish.json"
+          if python scripts/seo_catalog_gate.py --output "$catalog" --manifest "$manifest"; then
+            echo 'generated=true' >> "$GITHUB_OUTPUT"
           else
             status=$?
             if [ "$status" -ne 42 ]; then exit "$status"; fi
+            exit 0
           fi
 
+          if [ "$TARGET_BRANCH" = main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            approved="$RUNNER_TEMP/approved-photo-catalog.json"
+            photo_revision="$RUNNER_TEMP/product-photo-revision.txt"
+            python scripts/catalog_photo_publications.py --catalog "$catalog" \
+                --output "$approved" --revision-output "$photo_revision"
+            python scripts/build_product_thumbnails.py --catalog-fixture "$approved" --allow-empty-catalog
+            cp "$photo_revision" shop/product-photo-revision.txt
+          fi
+          python scripts/build_inventory_pages.py --catalog-fixture "$catalog"
+          cp "$manifest" shop/catalog-publish.json
+
       - name: Validate output
-        if: steps.photo_check.outputs.skip != 'true'
+        if: steps.generate.outputs.generated == 'true'
         run: |
           python -m py_compile scripts/build_seo.py scripts/build_seo_integrated.py scripts/postprocess_seo_integration.py scripts/generate_product_descriptions.py scripts/patch_product_gallery.py scripts/clean_product_pages.py scripts/wire_product_descriptions.py scripts/scrub_private_backend_name.py scripts/seo_catalog_gate.py scripts/build_product_thumbnails.py
           for file in shop/*.js; do node --check "$file"; done
@@ -103,10 +104,18 @@ jobs:
           from urllib.parse import urlparse
           import xml.etree.ElementTree as ET
 
-          ET.parse('sitemap.xml')
+          sitemap = ET.parse('sitemap.xml').getroot()
+          product_prefix = 'https://rrereptiles.com/products/'
+          sitemap_products = {
+              loc.text.removeprefix(product_prefix)
+              for loc in sitemap.findall('{*}url/{*}loc')
+              if loc.text and loc.text.startswith(product_prefix)
+          }
           pages = list(Path('products').glob('*.html'))
-          if not pages:
-              raise SystemExit('No product pages generated')
+          catalog_publish = __import__('json').loads(Path('shop/catalog-publish.json').read_text(encoding='utf-8'))
+          expected_pages = {f'{slug}.html' for slug in catalog_publish['slugs']}
+          if expected_pages != sitemap_products or expected_pages != {path.name for path in pages}:
+              raise SystemExit('Generated product pages or sitemap do not match the verified catalog.')
           manifest = __import__('json').loads(Path('shop/product-thumbnails.json').read_text(encoding='utf-8'))
           for item_id, variants in manifest.items():
               gallery = variants.get('gallery', [])
@@ -150,7 +159,7 @@ jobs:
           if remaining:
               raise SystemExit(f'Duplicate SEO shell pages remain: {remaining}')
 
-          sample = pages[0].read_text(encoding='utf-8')
+          sample = pages[0].read_text(encoding='utf-8') if pages else ''
           if 'Shop this product' in sample or 'Ask about availability' in sample:
               raise SystemExit('Legacy product-page button labels remain')
           if 'class="breadcrumbs"' in sample:
@@ -166,7 +175,7 @@ jobs:
               'data-product-fulfillment',
           ]
           missing_bindings = [value for value in required_bindings if value not in sample]
-          if missing_bindings:
+          if pages and missing_bindings:
               raise SystemExit(f'Product page is missing live storefront bindings: {missing_bindings}')
 
           required_shell = [
@@ -182,7 +191,7 @@ jobs:
               '<div class="footer-bottom">',
           ]
           missing_shell = [value for value in required_shell if value not in sample]
-          if missing_shell:
+          if pages and missing_shell:
               raise SystemExit(f'Product page is missing the full site shell: {missing_shell}')
 
           forbidden_product_copy = [
@@ -303,8 +312,20 @@ jobs:
           print(f'Validated {len(pages)} integrated product pages')
           PY
 
+      - name: Confirm the catalog revision before promotion
+        id: confirm
+        if: steps.generate.outputs.generated == 'true'
+        run: |
+          if python scripts/seo_catalog_gate.py --verify shop/catalog-publish.json; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 3 ] && [ "$status" -ne 42 ]; then exit "$status"; fi
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Commit refreshed SEO pages
-        if: github.event_name != 'pull_request' && steps.photo_check.outputs.skip != 'true'
+        if: github.event_name != 'pull_request' && steps.confirm.outputs.current == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -318,7 +339,7 @@ jobs:
           git push origin "HEAD:${TARGET_BRANCH}"
 
       - name: Publish refreshed storefront
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (steps.confirm.outputs.current == 'true' || steps.catalog_check.outputs.skip == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
