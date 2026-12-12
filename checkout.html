@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#1a1a1a">
     <title>Secure Checkout | Red Rocks Exotic Reptiles</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/images/favicons/favicon-32x32.png">
-    <link rel="stylesheet" href="shop/stripe-checkout.css?v=20261012-egress-1">
+    <link rel="stylesheet" href="shop/stripe-checkout.css?v=20261212-cart-review">
     <script src="https://js.stripe.com/clover/stripe.js"></script>
-    <script src="shop/stripe-checkout.js?v=20261128-catalog-photos-1" defer></script>
+    <script src="shop/stripe-checkout.js?v=20261212-cart-review" defer></script>
 </head>
 <body>
     <header class="checkout-header">
@@ -36,6 +36,7 @@
         <div class="checkout-error" data-checkout-error hidden>
             <h2>Checkout could not start</h2>
             <p data-checkout-error-message>Please return to the shop and try again.</p>
+            <button type="button" class="checkout-back" data-retry-checkout>Try again</button>
             <a href="/">Return to the shop</a>
         </div>
 
@@ -65,6 +66,12 @@
             </aside>
 
             <section class="checkout-form-card" aria-label="Stripe payment form">
+                <section class="checkout-review" data-checkout-review aria-labelledby="cart-review-title" hidden>
+                    <h2 id="cart-review-title">Review cart changes</h2>
+                    <ul data-checkout-review-changes></ul>
+                    <p data-checkout-review-empty hidden>Return to the store to choose another item.</p>
+                    <button type="button" class="checkout-back" data-confirm-cart-review>Continue with available items</button>
+                </section>
                 <div class="checkout-loading" data-checkout-loading>
                     <div class="checkout-spinner" aria-hidden="true"></div>
                     <p>Loading secure Stripe checkout…</p>

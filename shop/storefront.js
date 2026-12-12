@@ -12,6 +12,7 @@
     const CATALOG_URL = `${SUPABASE_URL}/rest/v1/rpc/get_storefront_catalog`;
     const THUMBNAIL_MANIFEST_URL = '/shop/product-thumbnails.json?v=20261128-catalog-photos-1';
     const CART_STORAGE_KEY = 'rre-storefront-cart-v1';
+    const CART_NAMES_KEY = 'rre-storefront-cart-names-v1';
     const currency = new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: 'USD'
@@ -62,6 +63,25 @@
 
     function saveCart() {
         localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(state.cart));
+        rememberCartNames();
+    }
+
+    function cartNames() {
+        try {
+            return JSON.parse(localStorage.getItem(CART_NAMES_KEY) || '{}') || {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function rememberCartNames() {
+        const previous = cartNames();
+        const names = {};
+        for (const item of state.cart) {
+            const name = state.products.get(item.itemId)?.public_name || previous[item.itemId];
+            if (typeof name === 'string') names[item.itemId] = name;
+        }
+        localStorage.setItem(CART_NAMES_KEY, JSON.stringify(names));
     }
 
     function escapeHtml(value) {
@@ -123,25 +143,17 @@
         return state.cart.reduce((sum, item) => sum + item.quantity, 0);
     }
 
+    function cartLimit(product) {
+        if (!product?.in_stock || purchaseMode(product) !== 'checkout') return 0;
+        const available = Math.max(0, Number(product.available_quantity || 0));
+        return product.max_per_order == null ? available : Math.min(available, Number(product.max_per_order));
+    }
+
     function cartSubtotal() {
         return state.cart.reduce((sum, item) => {
             const product = state.products.get(item.itemId);
-            return product ? sum + Number(product.price) * item.quantity : sum;
+            return sum + (product ? Number(product.price) * Math.min(item.quantity, cartLimit(product)) : 0);
         }, 0);
-    }
-
-    function normalizeCartAgainstCatalog() {
-        state.cart = state.cart.flatMap(item => {
-            const product = state.products.get(item.itemId);
-            if (!product || !product.in_stock || purchaseMode(product) !== 'checkout') return [];
-            const available = Math.max(0, Number(product.available_quantity || 0));
-            const configuredMax = product.max_per_order == null
-                ? available
-                : Math.min(available, Number(product.max_per_order));
-            const quantity = Math.min(item.quantity, configuredMax);
-            return quantity > 0 ? [{ itemId: item.itemId, quantity }] : [];
-        });
-        saveCart();
     }
 
     function ensureFeederPickupNotice() {
@@ -308,7 +320,7 @@
             state.products = new Map(products.map(product => [Number(product.item_id), product]));
             state.loaded = true;
             lastCatalogSuccess = Date.now();
-            normalizeCartAgainstCatalog();
+            rememberCartNames();
             renderProducts(products);
             renderCart();
             handleStorefrontRequest();
@@ -715,11 +727,10 @@
     function addToCart(itemId) {
         const product = state.products.get(itemId);
         if (!product || !product.in_stock || purchaseMode(product) !== 'checkout') return;
-        const available = Math.max(0, Number(product.available_quantity || 0));
-        const maxPerOrder = product.max_per_order == null ? available : Math.min(available, Number(product.max_per_order));
+        const limit = cartLimit(product);
         const existing = state.cart.find(item => item.itemId === itemId);
-        if (existing) existing.quantity = Math.min(existing.quantity + 1, maxPerOrder);
-        else if (maxPerOrder > 0) state.cart.push({ itemId, quantity: 1 });
+        if (existing && existing.quantity < limit) existing.quantity += 1;
+        else if (!existing && limit > 0) state.cart.push({ itemId, quantity: 1 });
         saveCart();
         renderCart();
         openCart();
@@ -728,10 +739,8 @@
     function updateQuantity(itemId, delta) {
         const item = state.cart.find(entry => entry.itemId === itemId);
         const product = state.products.get(itemId);
-        if (!item || !product) return;
-        const available = Math.max(0, Number(product.available_quantity || 0));
-        const maxPerOrder = product.max_per_order == null ? available : Math.min(available, Number(product.max_per_order));
-        item.quantity = Math.max(0, Math.min(item.quantity + delta, maxPerOrder));
+        if (!item || (delta > 0 && item.quantity >= cartLimit(product))) return;
+        item.quantity = Math.max(0, item.quantity + delta);
         if (item.quantity === 0) state.cart = state.cart.filter(entry => entry.itemId !== itemId);
         saveCart();
         renderCart();
@@ -750,25 +759,32 @@
         const itemsContainer = document.querySelector('[data-storefront-cart-items]');
         const subtotalElement = document.querySelector('[data-storefront-cart-subtotal]');
         if (!itemsContainer || !subtotalElement) return;
-        const validItems = state.cart.filter(item => state.products.has(item.itemId));
-        if (validItems.length === 0) {
+        const names = cartNames();
+        if (state.cart.length === 0) {
             itemsContainer.innerHTML = '<div class="storefront-cart-empty">Your cart is empty.</div>';
         } else {
-            itemsContainer.innerHTML = validItems.map(item => {
+            itemsContainer.innerHTML = state.cart.map(item => {
                 const product = state.products.get(item.itemId);
+                const name = product?.public_name || names[item.itemId] || `Item #${item.itemId}`;
+                const limit = cartLimit(product);
+                const price = product ? `${currency.format(Number(product.price))} each` : 'Review availability at checkout';
+                const status = state.loaded && limit < item.quantity
+                    ? (limit > 0 ? `Only ${limit} available` : 'Unavailable for checkout')
+                    : '';
                 return `
                     <div class="storefront-cart-item">
-                        <img src="${escapeHtml(productImage(product))}" alt="" loading="lazy">
+                        <img src="${escapeHtml(product ? productImage(product) : '/images/Logo.svg')}" alt="" loading="lazy">
                         <div>
-                            <h4>${escapeHtml(product.public_name)}</h4>
-                            <div class="storefront-cart-item-price">${currency.format(Number(product.price))} each</div>
+                            <h4>${escapeHtml(name)}</h4>
+                            <div class="storefront-cart-item-price">${escapeHtml(price)}</div>
+                            ${status ? `<div class="storefront-cart-item-price">${escapeHtml(status)}</div>` : ''}
                             <div class="storefront-quantity-controls" aria-label="Quantity controls">
                                 <button type="button" data-storefront-decrease="${item.itemId}" aria-label="Decrease quantity">&minus;</button>
                                 <span>${item.quantity}</span>
-                                <button type="button" data-storefront-increase="${item.itemId}" aria-label="Increase quantity">+</button>
+                                <button type="button" data-storefront-increase="${item.itemId}" aria-label="Increase quantity"${item.quantity >= limit ? ' disabled' : ''}>+</button>
                             </div>
                         </div>
-                        <button type="button" class="storefront-remove-item" data-storefront-remove="${item.itemId}" aria-label="Remove ${escapeHtml(product.public_name)}">&times;</button>
+                        <button type="button" class="storefront-remove-item" data-storefront-remove="${item.itemId}" aria-label="Remove ${escapeHtml(name)}">&times;</button>
                     </div>
                 `;
             }).join('');
@@ -796,7 +812,7 @@
     function updateCheckoutVisibility() {
         const button = document.querySelector('[data-storefront-checkout]');
         if (!button) return;
-        const hasItems = state.cart.some(item => state.products.has(item.itemId));
+        const hasItems = state.loaded && state.cart.length > 0;
         button.disabled = !hasItems;
         setCheckoutStatus(hasItems
             ? 'Secure card and wallet payments are processed by Stripe.'

@@ -59,6 +59,10 @@ a { color: var(--accent); }
 .checkout-sandbox { background: #fff2bf; border: 1px solid #d4ad2c; }
 .checkout-error { background: #fff; border: 1px solid #b42318; }
 .checkout-error h2 { margin: 0 0 8px; }
+.checkout-error button { margin-right: 12px; }
+.checkout-review { padding: 4px 6px 16px; }
+.checkout-review h2 { margin-top: 0; }
+.checkout-review li { margin-bottom: 8px; }
 .checkout-layout { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .checkout-summary,
 .checkout-form-card {
