@@ -23,13 +23,18 @@
     let activeSession = loadActiveSession();
 
     function cart() {
+        let items;
         try {
-            const items = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
-            if (!Array.isArray(items)) return [];
+            items = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
+        } catch (_) {
+            return [];
+        }
+        if (!Array.isArray(items)) return [];
+        try {
             const names = JSON.parse(localStorage.getItem('rre-storefront-cart-names-v1') || '{}');
             return items.map(item => ({ ...item, name: names?.[item?.itemId] }));
         } catch (_) {
-            return [];
+            return items;
         }
     }
 

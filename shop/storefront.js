@@ -81,7 +81,11 @@
             const name = state.products.get(item.itemId)?.public_name || previous[item.itemId];
             if (typeof name === 'string') names[item.itemId] = name;
         }
-        localStorage.setItem(CART_NAMES_KEY, JSON.stringify(names));
+        try {
+            localStorage.setItem(CART_NAMES_KEY, JSON.stringify(names));
+        } catch (_) {
+            // Names are optional. A storage error here must leave the cart usable.
+        }
     }
 
     function escapeHtml(value) {
