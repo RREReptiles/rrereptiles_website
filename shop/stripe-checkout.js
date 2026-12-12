@@ -23,13 +23,18 @@
     let activeSession = loadActiveSession();
 
     function cart() {
+        let items;
         try {
-            const parsed = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
-            return Array.isArray(parsed)
-                ? parsed.filter(item => Number.isInteger(item.itemId) && Number.isInteger(item.quantity) && item.quantity > 0)
-                : [];
+            items = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
         } catch (_) {
             return [];
+        }
+        if (!Array.isArray(items)) return [];
+        try {
+            const names = JSON.parse(localStorage.getItem('rre-storefront-cart-names-v1') || '{}');
+            return items.map(item => ({ ...item, name: names?.[item?.itemId] }));
+        } catch (_) {
+            return items;
         }
     }
 
@@ -46,10 +51,6 @@
         activeSession = value;
         if (value) sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(value));
         else sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    }
-
-    function cartHash(items) {
-        return JSON.stringify([...items].sort((a, b) => a.itemId - b.itemId));
     }
 
     function escapeHtml(value) {
@@ -110,29 +111,52 @@
         document.querySelector('[data-checkout-totals]')?.classList.add('is-final');
     }
 
-    function renderSummary(products, items) {
-        const map = new Map(products.map(product => [Number(product.item_id), product]));
-        const valid = items.filter(item => map.has(item.itemId));
-        if (valid.length !== items.length) throw new Error('An item in your cart is no longer available.');
-
-        const container = document.querySelector('[data-checkout-items]');
-        const subtotal = valid.reduce((sum, item) => sum + Number(map.get(item.itemId).price) * item.quantity, 0);
-        container.innerHTML = valid.map(item => {
-            const product = map.get(item.itemId);
+    function renderSummary(products, items, { reserved = false } = {}) {
+        const catalog = new Map(products.map(product => [Number(product.item_id), product]));
+        const subtotal = items.reduce((sum, item) => {
+            return sum + Number(catalog.get(item.itemId)?.price || 0) * item.quantity;
+        }, 0);
+        document.querySelector('[data-checkout-items]').innerHTML = items.map(item => {
+            const product = catalog.get(item.itemId);
+            const name = product?.public_name || item.name || `Item #${item.itemId}`;
+            const each = Number(product?.price || 0);
             return `
                 <div class="checkout-item">
-                    <img src="${escapeHtml(productThumbnails[String(product.item_id)]?.card || '/images/Logo.svg')}" alt="">
+                    <img src="${escapeHtml(productThumbnails[String(item.itemId)]?.card || '/images/Logo.svg')}" alt="">
                     <div>
-                        <h3>${escapeHtml(product.public_name)}</h3>
-                        <p>Qty ${item.quantity} × ${currency.format(Number(product.price))}</p>
+                        <h3>${escapeHtml(name)}</h3>
+                        <p>Qty ${item.quantity}${reserved ? '' : ` × ${currency.format(each)}`}</p>
                     </div>
-                    <strong>${currency.format(Number(product.price) * item.quantity)}</strong>
+                    ${reserved ? '' : `<strong>${currency.format(each * item.quantity)}</strong>`}
                 </div>
             `;
         }).join('');
 
         showPendingTotals(subtotal);
-        document.querySelector('[data-checkout-layout]').removeAttribute('hidden');
+        if (reserved) {
+            setText('[data-checkout-subtotal]', 'See payment form');
+            setText('[data-checkout-total-note]', 'Your reserved order and prices are shown in Stripe.');
+        }
+        document.querySelector('[data-checkout-layout]').hidden = false;
+    }
+
+    async function confirmCartChanges(changes, hasEligibleItems) {
+        const review = document.querySelector('[data-checkout-review]');
+        const list = review.querySelector('[data-checkout-review-changes]');
+        list.replaceChildren(...changes.map(({ name, reason }) => {
+            const line = document.createElement('li');
+            line.textContent = `${name} — ${reason}`;
+            return line;
+        }));
+        const button = review.querySelector('[data-confirm-cart-review]');
+        const empty = review.querySelector('[data-checkout-review-empty]');
+        review.hidden = false;
+        button.hidden = !hasEligibleItems;
+        empty.hidden = hasEligibleItems;
+        if (!hasEligibleItems) return false;
+        await new Promise(resolve => button.addEventListener('click', resolve, { once: true }));
+        review.hidden = true;
+        return true;
     }
 
     async function cancelSession(sessionId) {
@@ -148,19 +172,24 @@
     }
 
     async function initialize() {
-        const items = cart();
-        if (items.length === 0) {
-            showError('Your cart is empty. Return to the shop and add an item before checking out.');
-            return;
-        }
-
         try {
+            const { normalizeCart, checkoutLines, cartHash, canResumeCheckout, fetchCartProducts, reviewCart } =
+                await import('./checkout-cart-review.mjs?v=20261212-cart-review');
+            let items = normalizeCart(cart());
+            if (items.length === 0) {
+                showError('Your cart is empty. Return to the shop and add an item before checking out.');
+                return;
+            }
+            if (activeSession && !canResumeCheckout(activeSession, items)) {
+                await cancelSession(activeSession.sessionId);
+                saveActiveSession(null);
+            }
+
             const [products, config] = await Promise.all([
-                requestJson(CATALOG_URL, { method: 'POST', body: '{}' }),
+                fetchCartProducts(CATALOG_URL, items, requestJson),
                 requestJson(`${FUNCTIONS_URL}/stripe-config`, { method: 'GET' }),
                 loadProductThumbnails()
             ]);
-            renderSummary(products, items);
             if (!config.checkoutEnabled || !config.stripePublishableKey) throw new Error('Stripe checkout is not configured.');
 
             const previewEnabled = new URLSearchParams(window.location.search).get('storefront-preview') === '1';
@@ -170,18 +199,32 @@
             }
             if (!liveMode) document.querySelector('[data-checkout-sandbox]')?.removeAttribute('hidden');
 
-            const currentHash = cartHash(items);
-            if (activeSession && (activeSession.cartHash !== currentHash || Number(activeSession.expiresAt || 0) * 1000 <= Date.now() + 60000)) {
-                await cancelSession(activeSession.sessionId);
-                saveActiveSession(null);
+            const reserved = canResumeCheckout(activeSession, items);
+            if (!reserved) {
+                if (activeSession) {
+                    await cancelSession(activeSession.sessionId);
+                    saveActiveSession(null);
+                }
+                const { eligible, changes } = reviewCart(items, products);
+                if (changes.length > 0) {
+                    renderSummary(products, eligible);
+                    const loading = document.querySelector('[data-checkout-loading]');
+                    loading.hidden = true;
+                    if (!await confirmCartChanges(changes, eligible.length > 0)) return;
+                    items = eligible;
+                    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(checkoutLines(items)));
+                    loading.hidden = false;
+                }
             }
+            renderSummary(products, items, { reserved });
+            const currentHash = cartHash(items);
 
             const stripe = Stripe(config.stripePublishableKey);
             const fetchClientSecret = async () => {
-                if (activeSession?.clientSecret && activeSession.cartHash === currentHash) return activeSession.clientSecret;
+                if (canResumeCheckout(activeSession, items)) return activeSession.clientSecret;
                 const session = await requestJson(`${FUNCTIONS_URL}/create-stripe-checkout`, {
                     method: 'POST',
-                    body: JSON.stringify({ cart: items })
+                    body: JSON.stringify({ cart: checkoutLines(items) })
                 });
                 saveActiveSession({
                     sessionId: session.sessionId,
@@ -226,6 +269,8 @@
         const preview = new URLSearchParams(window.location.search).get('storefront-preview') === '1';
         window.location.assign(`/${preview ? '?storefront-preview=1' : ''}`);
     });
+
+    document.querySelector('[data-retry-checkout]')?.addEventListener('click', () => window.location.reload());
 
     initialize();
 })();
